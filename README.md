@@ -12,6 +12,10 @@ npm run dev
 
 Uses the same Supabase database as production. Create a login with `node scripts/set-password.js` only if you need a new person.
 
+## API token
+
+Other household bots can call `/api/*` with `Authorization: Bearer <token>` instead of a `sweepy_session` cookie. Set `SWEEPY_API_TOKEN` in the NAS `.env` Docker loads (same file as `HA_TOKEN`). Leave it unset to disable token auth. An empty or wrong Bearer token is rejected with `401`.
+
 ## Seed rooms and tasks (Pi)
 
 The starter catalog lives in `scripts/starter-catalog.json` (rooms, chores, difficulty, how often, and a 1–3 dirtiness). It does **not** run on deploy. When you want a fresh set of defaults:

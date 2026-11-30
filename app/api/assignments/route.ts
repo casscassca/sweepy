@@ -1,11 +1,10 @@
 import { NextResponse } from "next/server";
-import { cookies } from "next/headers";
 import { prisma } from "@/lib/prisma";
 import { scheduleHaMqttSync } from "@/lib/ha-mqtt";
 import { catalogAddAssignee } from "@/lib/add-to-day";
 import { clearOpenCleanerAssignments } from "@/lib/cleaner-db";
 import { addTaskToDate, createOneOff } from "@/lib/scheduler";
-import { COOKIE_NAME, verifySessionToken } from "@/lib/auth";
+import { getRequestAuth } from "@/lib/request-auth";
 import { format } from "date-fns";
 
 export async function GET(req: Request) {
@@ -71,8 +70,8 @@ export async function POST(req: Request) {
   if (taskIds.length === 0) {
     return NextResponse.json({ ok: false, reason: "taskId required" }, { status: 400 });
   }
-  const cookieStore = await cookies();
-  const sessionUserId = await verifySessionToken(cookieStore.get(COOKIE_NAME)?.value);
+  const auth = await getRequestAuth(req);
+  const sessionUserId = auth?.kind === "session" ? auth.userId : undefined;
   const { userId, reassign } = catalogAddAssignee(body.userId, sessionUserId);
   const results = [];
   for (const taskId of taskIds) {

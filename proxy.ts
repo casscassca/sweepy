@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import type { NextRequest } from "next/server";
+import { bearerAuthStatus } from "@/lib/api-auth";
 import { COOKIE_NAME, verifySessionToken } from "@/lib/auth";
 
 // Paths reachable without a browser session:
@@ -26,6 +27,15 @@ function isPublic(pathname: string): boolean {
 export async function proxy(req: NextRequest) {
   const { pathname } = req.nextUrl;
   if (isPublic(pathname)) return NextResponse.next();
+
+  // Household bots (Casa) send Authorization: Bearer <SWEEPY_API_TOKEN>
+  // instead of a sweepy_session cookie. An empty or wrong Bearer token —
+  // or a Bearer header when SWEEPY_API_TOKEN is unset — is a 401.
+  const bearer = bearerAuthStatus(req.headers.get("authorization"));
+  if (bearer === "valid") return NextResponse.next();
+  if (bearer === "invalid") {
+    return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  }
 
   const userId = await verifySessionToken(req.cookies.get(COOKIE_NAME)?.value);
 

@@ -1,8 +1,7 @@
 import { NextResponse } from "next/server";
-import { cookies } from "next/headers";
 import { prisma } from "@/lib/prisma";
 import { uncompleteFromLog } from "@/lib/complete";
-import { COOKIE_NAME, verifySessionToken } from "@/lib/auth";
+import { getRequestAuth } from "@/lib/request-auth";
 import { accountOwnerId } from "@/lib/cleaner-db";
 import { mergeHistoryPage } from "@/lib/history";
 
@@ -28,11 +27,13 @@ export async function GET(req: Request) {
     take: PAGE + 1,
   });
 
-  const jar = await cookies();
-  const viewerId = await verifySessionToken(jar.get(COOKIE_NAME)?.value);
-  const ownerId = viewerId ? await accountOwnerId() : null;
+  const auth = await getRequestAuth(req);
+  const ownerId = auth ? await accountOwnerId() : null;
+  const canSeeNotes = Boolean(
+    auth && (auth.kind === "bearer" || (auth.kind === "session" && auth.userId === ownerId)),
+  );
   let notes: { id: string; body: string; createdAt: Date }[] = [];
-  if (viewerId && viewerId === ownerId) {
+  if (canSeeNotes) {
     const cleaner = await prisma.user.findFirst({ where: { cleaner: true }, select: { id: true } });
     const forThisPerson = !userId || userId === cleaner?.id;
     if (forThisPerson) {
