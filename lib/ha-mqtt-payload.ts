@@ -10,6 +10,10 @@ import {
   nextAllowedInSeason,
   seasonalLastDone,
 } from "./seasons";
+import { winterAllows, winterRuleLabel, type WinterState } from "./winter";
+import {
+  isChoreActive,
+} from "./seasons";
 import { formatFrequency } from "./frequency";
 
 export const UNASSIGNED_ROOM_ID = "unassigned";
@@ -22,6 +26,7 @@ export type HaMqttTask = {
   lastDoneAt: Date | string | null;
   allowedDays: string | null;
   activeMonths?: string | null;
+  winterRule?: string | null;
   important: boolean;
   dueOnly: boolean;
   notes: string;
@@ -192,11 +197,11 @@ function availability(base: string) {
   };
 }
 
-export function roomState(room: HaMqttRoom, asOf: Date, today: string = calendarDayStr()) {
+export function roomState(room: HaMqttRoom, asOf: Date, today: string = calendarDayStr(), winter?: WinterState | null) {
   // Out-of-season chores rest, so they don't drag the room's dirtiness down or up.
   const catalog = room.tasks
-    .filter((task) => isInSeason(task.activeMonths, today))
-    .map((task) => ({ ...task, lastDoneAt: seasonalLastDone(task, today) }));
+    .filter((task) => isChoreActive(task, today, winter))
+    .map((task) => ({ ...task, lastDoneAt: seasonalLastDone(task, today, winter) }));
   const empty = catalog.length === 0;
   const dirt = empty ? 0 : roundDirt(roomDirtiness(catalog, asOf));
   const clean = empty ? 0 : Math.round(cleanlinessPct(dirt));
@@ -216,10 +221,11 @@ export function taskState(
   assignment: HaMqttAssignment | undefined,
   asOf: Date,
   today: string,
+  winter?: WinterState | null,
 ) {
   const inSeason = isInSeason(task.activeMonths, today);
-  const dirt = roundDirt(dirtinessRatio(seasonalLastDone(task, today), task.frequencyDays, asOf));
-  const dueDay = dueOnAllowedDay(seasonalLastDone(task, today), task.frequencyDays, task.allowedDays, today);
+  const dirt = roundDirt(dirtinessRatio(seasonalLastDone(task, today, winter), task.frequencyDays, asOf));
+  const dueDay = dueOnAllowedDay(seasonalLastDone(task, today, winter), task.frequencyDays, task.allowedDays, today);
   const addonOn = hasAddon(task);
   const stackOn = hasAddon2(task);
   return {
@@ -227,7 +233,7 @@ export function taskState(
     dirt_word: dirtWord(dirt),
     cleanliness_pct: Math.round(cleanlinessPct(dirt)),
     last_done_at: isoOrNull(task.lastDoneAt),
-    due_date: dueDay ? nextAllowedInSeason(task.allowedDays, task.activeMonths, dueDay) : null,
+    due_date: dueDay && winterAllows(task.winterRule, winter) ? nextAllowedInSeason(task.allowedDays, task.activeMonths, dueDay) : null,
     assigned_date: assignment?.date ?? null,
     assigned_to: assignment?.userName ?? null,
     assigned_to_id: assignment?.userId ?? null,
@@ -239,6 +245,8 @@ export function taskState(
     allowed_days: formatAllowedDays(task.allowedDays) || "any",
     active_months: formatActiveMonths(task.activeMonths) || "all year",
     in_season: inSeason,
+    winter_rule: winterRuleLabel(task.winterRule),
+    active_now: isChoreActive(task, today, winter),
     notes: task.notes,
     addon_name: addonOn ? task.addonName.trim() : "",
     addon_frequency_days: addonOn ? task.addonFrequencyDays : 0,
@@ -250,8 +258,8 @@ export function taskState(
     addon2_points: stackOn ? task.addon2Points : 0,
     addon2_last_done_at: stackOn ? isoOrNull(task.addon2LastDoneAt) : null,
     addon2_due: isAddon2Due(task, asOf),
-    overdue: isSeasonalCatchUp(task, asOf, today),
-    due_today: isSeasonalDueToday(task, asOf, today),
+    overdue: isSeasonalCatchUp(task, asOf, today, winter),
+    due_today: isSeasonalDueToday(task, asOf, today, winter),
     assignable: task.assignable,
     room: task.roomName,
     room_id: task.roomId,
@@ -453,8 +461,9 @@ export function buildPublishPlan(opts: {
   asOf: Date;
   today: string;
   topics: HaMqttTopics;
+  winter?: WinterState | null;
 }): { messages: MqttMessage[]; inventory: HaMqttInventory } {
-  const { rooms, unassigned, assignments, asOf, today, topics } = opts;
+  const { rooms, unassigned, assignments, asOf, today, topics, winter } = opts;
   const nextByTask = new Map<string, HaMqttAssignment>();
   for (const row of assignments) {
     const current = nextByTask.get(row.taskId);
@@ -498,7 +507,7 @@ export function buildPublishPlan(opts: {
     pushDiscovery("device_automation", completedTriggerId(task.id), completedTriggerDiscovery(task, topics));
     messages.push({
       topic: stateTopic,
-      payload: JSON.stringify(taskState(task, nextByTask.get(task.id), taskAsOf, today)),
+      payload: JSON.stringify(taskState(task, nextByTask.get(task.id), taskAsOf, today, winter)),
       retain: true,
     });
 
@@ -577,7 +586,7 @@ export function buildPublishPlan(opts: {
     pushDiscovery("sensor", roomObjectId(room.id), roomDiscovery(room, topics));
     messages.push({
       topic: `${topics.base}/room/${room.id}/state`,
-      payload: JSON.stringify(roomState(room, asOf, today)),
+      payload: JSON.stringify(roomState(room, asOf, today, winter)),
       retain: true,
     });
     for (const task of room.tasks) publishTask(task);

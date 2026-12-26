@@ -1,4 +1,5 @@
 "use client";
+import WinterModeBadge, { useWinterMode } from "@/components/WinterModeBadge";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ChevronDown, ChevronRight, Moon, ScrollText, Sun } from "lucide-react";
@@ -40,6 +41,7 @@ type HaStatus = {
 };
 
 export default function SettingsPage() {
+  const winterInfo = useWinterMode();
   const [webhookUrl, setWebhookUrl] = useState("");
   const [darkMode, setDarkMode] = useState(false);
   const [ha, setHa] = useState<HaStatus | null>(null);
@@ -87,6 +89,7 @@ export default function SettingsPage() {
       <div className="mb-8">
         <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
         <p className="text-sm mt-1" style={{ color: "var(--text2)" }}>Appearance and Home Assistant</p>
+        <div className="mt-2"><WinterModeBadge info={winterInfo} showDetail /></div>
       </div>
 
       <div className="p-5 rounded-2xl mb-4" style={{ background: "var(--surface)", border: "1px solid var(--border)", boxShadow: "var(--shadow)" }}>

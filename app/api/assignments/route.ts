@@ -6,7 +6,8 @@ import { clearOpenCleanerAssignments } from "@/lib/cleaner-db";
 import { addTaskToDate, createOneOff } from "@/lib/scheduler";
 import { getRequestAuth } from "@/lib/request-auth";
 import { format } from "date-fns";
-import { isInSeason } from "@/lib/seasons";
+import { isChoreActive } from "@/lib/seasons";
+import { getWinterState } from "@/lib/winter-mode";
 
 export async function GET(req: Request) {
   const { searchParams } = new URL(req.url);
@@ -23,7 +24,8 @@ export async function GET(req: Request) {
   });
 
   // Chores resting outside their months stay off the day's list.
-  return NextResponse.json(assignments.filter((a) => a.completedAt || a.task.oneOff || isInSeason(a.task.activeMonths, a.date)));
+  const winter = await getWinterState();
+  return NextResponse.json(assignments.filter((a) => a.completedAt || a.task.oneOff || isChoreActive(a.task, a.date, winter)));
 }
 
 // Reorder or reassign

@@ -9,7 +9,10 @@ import DirtGauge from "@/components/DirtGauge";
 import { addonDetail, displayTaskDifficulty, displayTaskName, hasAddon } from "@/lib/addon";
 import { formatAllowedDays } from "@/lib/allowed-days";
 import { dirtDetail, dirtinessRatio } from "@/lib/dirtiness";
-import { formatActiveMonths, isInSeason, isSeasonal, isSeasonalCatchUp, isSeasonalDueToday, nextSeasonStartDay, seasonalLastDone } from "@/lib/seasons";
+import { formatActiveMonths, isChoreActive, isSeasonal, isSeasonalCatchUp, isSeasonalDueToday, nextSeasonStartDay, seasonalLastDone } from "@/lib/seasons";
+import { normalizeWinterRule, winterRuleLabel } from "@/lib/winter";
+import WinterModeBadge, { useWinterMode } from "@/components/WinterModeBadge";
+import type { WinterState } from "@/lib/winter";
 import { invalidateLists, loadJson } from "@/lib/api-cache";
 import { uiDirtAsOf } from "@/lib/vacation";
 
@@ -22,6 +25,7 @@ type Task = {
   lastDoneAt: string | null;
   allowedDays: string | null;
   activeMonths?: string | null;
+  winterRule?: string | null;
   important?: boolean;
   dueOnly?: boolean;
   hideFromCleaner?: boolean;
@@ -77,6 +81,7 @@ function CatalogTaskRow({
   onEdit,
   onDelete,
   dirtAsOf,
+  winter,
 }: {
   task: Task;
   users: User[];
@@ -90,14 +95,16 @@ function CatalogTaskRow({
   onEdit: () => void;
   onDelete: () => void;
   dirtAsOf?: Date;
+  winter?: WinterState | null;
 }) {
   const [showWho, setShowWho] = useState(false);
   const done = doneOn(task.lastDoneAt, today);
   const asOf = uiDirtAsOf(task, dirtAsOf);
-  const outOfSeason = !isInSeason(task.activeMonths, today);
-  const seasonalLast = seasonalLastDone(task, today);
+  const outOfSeason = !isChoreActive(task, today, winter);
+  const seasonalLast = seasonalLastDone(task, today, winter);
   const ratio = dirtinessRatio(seasonalLast, task.frequencyDays, asOf);
-  const catchUp = isSeasonalCatchUp(task, asOf, today);
+  const catchUp = isSeasonalCatchUp(task, asOf, today, winter);
+  const winterRule = normalizeWinterRule(task.winterRule);
 
   function markMine() {
     if (meId) onComplete(meId);
@@ -157,7 +164,12 @@ function CatalogTaskRow({
               style={{ color: "var(--text3)" }}
               title={outOfSeason ? `Out of season — back ${nextSeasonStartDay(task.activeMonths, today) ?? ""}` : "Seasonal chore"}
             >
-              {outOfSeason ? "out of season · " : ""}{formatActiveMonths(task.activeMonths)}
+              {outOfSeason && isSeasonal(task.activeMonths) ? "out of season · " : ""}{formatActiveMonths(task.activeMonths)}
+            </span>
+          )}
+          {winterRule !== "any" && (
+            <span className="text-xs" style={{ color: "var(--text3)" }}>
+              {outOfSeason && !isSeasonal(task.activeMonths) ? "resting · " : ""}{winterRuleLabel(winterRule).toLowerCase()}
             </span>
           )}
           {task.assignableUsers.length > 0 && (
@@ -258,6 +270,10 @@ export default function RoomsPage() {
   const [dueFilter, setDueFilter] = useState<"all" | "overdue" | "due">("all");
   const [meId, setMeId] = useState<string | undefined>();
   const [dirtAsOf, setDirtAsOf] = useState<Date | undefined>();
+  const winterInfo = useWinterMode();
+  const winterOn = winterInfo ? winterInfo.on : null;
+  const winterChangedAt = winterInfo ? winterInfo.changedAt : null;
+  const winterState = useMemo<WinterState | null>(() => (winterInfo ? { on: winterOn, changedAt: winterChangedAt } : null), [winterInfo, winterOn, winterChangedAt]);
   const today = format(new Date(), "yyyy-MM-dd");
 
   async function load() {
@@ -395,8 +411,8 @@ export default function RoomsPage() {
           const roomMatch = room.name.toLowerCase().includes(q);
           if (!roomMatch) tasks = tasks.filter((t) => t.name.toLowerCase().includes(q));
         }
-        if (dueFilter === "overdue") tasks = tasks.filter((t) => isSeasonalCatchUp(t, uiDirtAsOf(t, dirtAsOf)));
-        if (dueFilter === "due") tasks = tasks.filter((t) => isSeasonalDueToday(t, uiDirtAsOf(t, dirtAsOf)));
+        if (dueFilter === "overdue") tasks = tasks.filter((t) => isSeasonalCatchUp(t, uiDirtAsOf(t, dirtAsOf), undefined, winterState));
+        if (dueFilter === "due") tasks = tasks.filter((t) => isSeasonalDueToday(t, uiDirtAsOf(t, dirtAsOf), undefined, winterState));
         return { ...room, tasks };
       })
       .filter((room) => {
@@ -404,13 +420,14 @@ export default function RoomsPage() {
         if (!q) return true;
         return room.name.toLowerCase().includes(q) || room.tasks.length > 0;
       });
-  }, [rooms, q, dueFilter, dirtAsOf]);
+  }, [rooms, q, dueFilter, dirtAsOf, winterState]);
 
   return (
     <div>
       <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
         <div className="min-w-0">
           <h1 className="text-2xl font-semibold tracking-tight">Rooms & Tasks</h1>
+          <div className="mt-1"><WinterModeBadge info={winterInfo} /></div>
           <p className="text-sm mt-1" style={{ color: "var(--text2)" }}>
             {rooms.length} rooms · {rooms.reduce((s, r) => s + r.tasks.length, 0)} tasks
           </p>
@@ -550,7 +567,7 @@ export default function RoomsPage() {
                   </span>
                 )}
                 <span className="hidden md:flex flex-1 min-w-10">
-                  <RoomDirtGauge tasks={room.tasks} asOf={dirtAsOf} />
+                  <RoomDirtGauge tasks={room.tasks} asOf={dirtAsOf} winter={winterState} />
                 </span>
                 <span className="text-xs hidden sm:block w-14 shrink-0 text-right" style={{ color: "var(--text3)" }}>
                   {room.tasks.length} {room.tasks.length === 1 ? "task" : "tasks"}
@@ -579,7 +596,7 @@ export default function RoomsPage() {
                 }
               </div>
               <div className="flex md:hidden pl-9">
-                <RoomDirtGauge tasks={room.tasks} asOf={dirtAsOf} />
+                <RoomDirtGauge tasks={room.tasks} asOf={dirtAsOf} winter={winterState} />
               </div>
             </div>
             )}
@@ -610,6 +627,7 @@ export default function RoomsPage() {
                         onEdit={() => setEditingTask({ ...task, roomId: room.id })}
                         onDelete={() => deleteTask(task.id)}
                         dirtAsOf={dirtAsOf}
+                        winter={winterState}
                       />
                     )}
                   </div>

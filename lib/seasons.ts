@@ -1,6 +1,7 @@
 import { isAllowedOnDate } from "./allowed-days";
 import { addCalendarDays, calendarDayStr } from "./dates";
 import { isCatchUpTask, isDueToday } from "./addon";
+import { winterActiveSinceDay, winterAllows, type WinterState } from "./winter";
 
 /** Months are 1–12. Stored like allowedDays: "11,12,1,2". Null = every month. */
 export const MONTH_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] as const;
@@ -138,7 +139,17 @@ export type SeasonalTask = {
   lastDoneAt?: Date | string | null;
   frequencyDays?: number;
   activeMonths?: string | null;
+  winterRule?: string | null;
 };
+
+/** Months allow this day and winter mode allows this chore. */
+export function isChoreActive(
+  task: { activeMonths?: string | null; winterRule?: string | null },
+  date: Date | string,
+  winter?: WinterState | null,
+): boolean {
+  return isInSeason(task.activeMonths, date) && winterAllows(task.winterRule, winter);
+}
 
 /**
  * The "last done" to use for dirtiness on a given day.
@@ -156,30 +167,41 @@ export type SeasonalTask = {
 export function seasonalLastDone(
   task: SeasonalTask,
   date: Date | string,
+  winter?: WinterState | null,
 ): Date | string | null {
   const lastDoneAt = task.lastDoneAt ?? null;
   const months = parseActiveMonths(task.activeMonths);
-  if (!months) return lastDoneAt;
+  const winterSince = winterActiveSinceDay(task.winterRule, winter);
+  if (!months && !winterSince && winterAllows(task.winterRule, winter)) return lastDoneAt;
   const day = dayOf(date);
   const freq = Math.max(1, Math.round(task.frequencyDays ?? 0) || 1);
+  if (!winterAllows(task.winterRule, winter) && isInSeason(task.activeMonths, day)) {
+    // Resting because of winter mode: reads as just cleaned until winter mode flips.
+    return dayInstant(day);
+  }
   const start = seasonStartDay(task.activeMonths, day);
-  if (!start) {
+  if (months && !start) {
     const next = nextSeasonStartDay(task.activeMonths, day);
     return next ? dayInstant(addCalendarDays(next, -freq)) : lastDoneAt;
   }
-  const dueAtStart = dayInstant(addCalendarDays(start, -freq));
+  // Active: the current stretch began at the later of the season start and the
+  // day winter mode last flipped into a state this chore runs in.
+  let activeFrom = start;
+  if (winterSince && winterSince <= day && (!activeFrom || winterSince > activeFrom)) activeFrom = winterSince;
+  if (!activeFrom) return lastDoneAt;
+  const dueAtStart = dayInstant(addCalendarDays(activeFrom, -freq));
   if (!lastDoneAt) return dueAtStart;
   const lastDay = calendarDayStr(lastDoneAt);
-  if (lastDay >= start) return lastDoneAt;
+  if (lastDay >= activeFrom) return lastDoneAt;
   const naturalDue = addCalendarDays(lastDay, freq);
-  if (naturalDue >= start) return lastDoneAt;
+  if (naturalDue >= activeFrom) return lastDoneAt;
   return dueAtStart;
 }
 
 /** Copy of the task with lastDoneAt swapped for the seasonal one. */
-export function withSeasonalDirt<T extends SeasonalTask>(task: T, date: Date | string): T {
-  if (!isSeasonal(task.activeMonths)) return task;
-  return { ...task, lastDoneAt: seasonalLastDone(task, date) };
+export function withSeasonalDirt<T extends SeasonalTask>(task: T, date: Date | string, winter?: WinterState | null): T {
+  if (!isSeasonal(task.activeMonths) && !winterActiveSinceDay(task.winterRule, winter) && winterAllows(task.winterRule, winter)) return task;
+  return { ...task, lastDoneAt: seasonalLastDone(task, date, winter) };
 }
 
 export function formatActiveMonths(raw: string | null | undefined): string {
@@ -213,7 +235,9 @@ export function nextAllowedInSeason(
   activeMonths: string | null | undefined,
   from: string,
   until?: string,
+  winterGate?: { winterRule?: string | null; winter?: WinterState | null },
 ): string | null {
+  if (winterGate && !winterAllows(winterGate.winterRule, winterGate.winter)) return null;
   let day = from.slice(0, 10);
   const end = (until ?? addCalendarDays(day, 400)).slice(0, 10);
   while (day <= end) {
@@ -226,13 +250,13 @@ export function nextAllowedInSeason(
 type DueTask = SeasonalTask & Parameters<typeof isCatchUpTask>[0];
 
 /** Past due, ignoring chores that are resting out of season. */
-export function isSeasonalCatchUp(task: DueTask, asOf: Date = new Date(), day: Date | string = calendarDayStr()) {
-  if (!isInSeason(task.activeMonths, day)) return false;
-  return isCatchUpTask(withSeasonalDirt(task, day), asOf);
+export function isSeasonalCatchUp(task: DueTask, asOf: Date = new Date(), day: Date | string = calendarDayStr(), winter?: WinterState | null) {
+  if (!isChoreActive(task, day, winter)) return false;
+  return isCatchUpTask(withSeasonalDirt(task, day, winter), asOf);
 }
 
 /** Due today, ignoring chores that are resting out of season. */
-export function isSeasonalDueToday(task: DueTask, asOf: Date = new Date(), day: Date | string = calendarDayStr()) {
-  if (!isInSeason(task.activeMonths, day)) return false;
-  return isDueToday(withSeasonalDirt(task, day), asOf);
+export function isSeasonalDueToday(task: DueTask, asOf: Date = new Date(), day: Date | string = calendarDayStr(), winter?: WinterState | null) {
+  if (!isChoreActive(task, day, winter)) return false;
+  return isDueToday(withSeasonalDirt(task, day, winter), asOf);
 }

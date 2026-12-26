@@ -3,10 +3,12 @@ import { prisma } from "@/lib/prisma";
 import { haConfig, listHaNotifyCatalog, resolveNotifyTarget } from "@/lib/ha";
 import { haEventStatus } from "@/lib/ha-events";
 import { haMqttStatus } from "@/lib/ha-mqtt";
+import { winterModeStatus } from "@/lib/winter-mode";
 
 export async function GET() {
   const events = haEventStatus();
   const mqtt = haMqttStatus();
+  const winterMode = await winterModeStatus();
   const listener = {
     listening: events.listening,
     lastEventAt: events.lastEventAt,
@@ -32,6 +34,7 @@ export async function GET() {
       people: [],
       log,
       mqtt,
+      winterMode,
       ...listener,
     });
   }
@@ -66,5 +69,6 @@ export async function GET() {
     people,
     log,
     mqtt,
+    winterMode,
   });
 }

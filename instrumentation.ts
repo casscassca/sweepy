@@ -22,6 +22,11 @@ export async function register() {
     startHaEventListener();
   });
 
+  await startBackground("Winter mode", async () => {
+    const { startWinterModeSync } = await import("./lib/winter-mode");
+    startWinterModeSync();
+  });
+
   await startBackground("MQTT", async () => {
     const { startHaMqtt } = await import("./lib/ha-mqtt");
     startHaMqtt();

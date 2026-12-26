@@ -1,6 +1,7 @@
 import { timingSafeEqual } from "crypto";
 import { hasAddon, hasAddon2, isAddon2Due, isAddonDue, type AddonFields } from "./addon";
-import { isInSeason } from "./seasons";
+import { isChoreActive } from "./seasons";
+import type { WinterState } from "./winter";
 
 export type CleanerLayer = "base" | "addon" | "addon2";
 
@@ -31,7 +32,7 @@ export type CleanerSection = {
   lines: CleanerLine[];
 };
 
-type CleanerTask = AddonFields & { id: string; hideFromCleaner?: boolean; oneOff?: boolean; activeMonths?: string | null };
+type CleanerTask = AddonFields & { id: string; hideFromCleaner?: boolean; oneOff?: boolean; activeMonths?: string | null; winterRule?: string | null };
 
 type CleanerRoom = {
   id: string;
@@ -51,10 +52,11 @@ export function capitalizeFirst(name: string) {
 export function linesForCleaner(
   task: CleanerTask,
   today: string,
+  winter?: WinterState | null,
 ): CleanerLine[] {
   if (task.oneOff || task.hideFromCleaner) return [];
   // Seasonal chores rest outside their months, so they leave the cleaner's list too.
-  if (!isInSeason(task.activeMonths, today)) return [];
+  if (!isChoreActive(task, today, winter)) return [];
   const lines: CleanerLine[] = [
     {
       taskId: task.id,
@@ -82,14 +84,14 @@ export function linesForCleaner(
   return lines;
 }
 
-export function cleanerChecklist(rooms: CleanerRoom[], unassigned: CleanerRoom["tasks"], today: string): CleanerSection[] {
+export function cleanerChecklist(rooms: CleanerRoom[], unassigned: CleanerRoom["tasks"], today: string, winter?: WinterState | null): CleanerSection[] {
   const sections = rooms.filter((room) => !room.hideFromCleaner).map((room) => ({
     id: room.id,
     name: room.name,
     icon: room.icon,
-    lines: room.tasks.flatMap((task) => linesForCleaner(task, today)),
+    lines: room.tasks.flatMap((task) => linesForCleaner(task, today, winter)),
   })).filter((section) => section.lines.length > 0);
-  const extra = unassigned.flatMap((task) => linesForCleaner(task, today));
+  const extra = unassigned.flatMap((task) => linesForCleaner(task, today, winter));
   if (extra.length > 0) sections.push({ id: "other", name: "Other", icon: "", lines: extra });
   return sections;
 }

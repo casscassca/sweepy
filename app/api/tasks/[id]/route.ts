@@ -2,13 +2,14 @@ import { NextResponse } from "next/server";
 import { addonFields } from "@/lib/addon";
 import { normalizeAllowedDays } from "@/lib/allowed-days";
 import { normalizeActiveMonths } from "@/lib/seasons";
+import { normalizeWinterRule } from "@/lib/winter";
 import { scheduleHaMqttSync } from "@/lib/ha-mqtt";
 import { prisma } from "@/lib/prisma";
 import { dropCleanUnheldAssignments, moveOutOfSeasonAssignments } from "@/lib/scheduler";
 
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { name, roomId, difficulty, frequencyDays, allowedDays, activeMonths, assignableUserIds, lastDoneAt, important, dueOnly, hideFromCleaner, notes, addonName, addonFrequencyDays, addonPoints, addonLastDoneAt, addon2Name, addon2FrequencyDays, addon2Points, addon2LastDoneAt } = await req.json();
+  const { name, roomId, difficulty, frequencyDays, allowedDays, activeMonths, winterRule, assignableUserIds, lastDoneAt, important, dueOnly, hideFromCleaner, notes, addonName, addonFrequencyDays, addonPoints, addonLastDoneAt, addon2Name, addon2FrequencyDays, addon2Points, addon2LastDoneAt } = await req.json();
   const addon = addonName !== undefined
     ? addonFields({ addonName, addonFrequencyDays, addonPoints, addonLastDoneAt, addon2Name, addon2FrequencyDays, addon2Points, addon2LastDoneAt })
     : null;
@@ -32,6 +33,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       ...(frequencyDays !== undefined && { frequencyDays: Number(frequencyDays) }),
       ...(allowedDays !== undefined && { allowedDays: normalizeAllowedDays(allowedDays) }),
       ...(activeMonths !== undefined && { activeMonths: normalizeActiveMonths(activeMonths) }),
+      ...(winterRule !== undefined && { winterRule: normalizeWinterRule(winterRule) }),
       ...(lastDoneAt !== undefined && { lastDoneAt: lastDoneAt ? new Date(lastDoneAt) : null }),
       ...(important !== undefined && { important: Boolean(important) }),
       ...(dueOnly !== undefined && { dueOnly: Boolean(dueOnly) }),
@@ -43,7 +45,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   });
 
   await dropCleanUnheldAssignments();
-  if (activeMonths !== undefined) await moveOutOfSeasonAssignments();
+  if (activeMonths !== undefined || winterRule !== undefined) await moveOutOfSeasonAssignments();
   scheduleHaMqttSync();
   return NextResponse.json(task);
 }

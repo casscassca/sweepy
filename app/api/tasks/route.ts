@@ -2,11 +2,12 @@ import { NextResponse } from "next/server";
 import { addonFields } from "@/lib/addon";
 import { normalizeAllowedDays } from "@/lib/allowed-days";
 import { normalizeActiveMonths } from "@/lib/seasons";
+import { normalizeWinterRule } from "@/lib/winter";
 import { scheduleHaMqttSync } from "@/lib/ha-mqtt";
 import { prisma } from "@/lib/prisma";
 
 export async function POST(req: Request) {
-  const { name, roomId, difficulty, frequencyDays, allowedDays, activeMonths, assignableUserIds, lastDoneAt, important, dueOnly, hideFromCleaner, notes, addonName, addonFrequencyDays, addonPoints, addonLastDoneAt, addon2Name, addon2FrequencyDays, addon2Points, addon2LastDoneAt } = await req.json();
+  const { name, roomId, difficulty, frequencyDays, allowedDays, activeMonths, winterRule, assignableUserIds, lastDoneAt, important, dueOnly, hideFromCleaner, notes, addonName, addonFrequencyDays, addonPoints, addonLastDoneAt, addon2Name, addon2FrequencyDays, addon2Points, addon2LastDoneAt } = await req.json();
   const addon = addonFields({ addonName, addonFrequencyDays, addonPoints, addonLastDoneAt, addon2Name, addon2FrequencyDays, addon2Points, addon2LastDoneAt });
 
   const task = await prisma.task.create({
@@ -17,6 +18,7 @@ export async function POST(req: Request) {
       frequencyDays: Number(frequencyDays),
       allowedDays: normalizeAllowedDays(allowedDays),
       activeMonths: normalizeActiveMonths(activeMonths),
+      winterRule: normalizeWinterRule(winterRule),
       lastDoneAt: lastDoneAt ? new Date(lastDoneAt) : null,
       important: Boolean(important),
       dueOnly: Boolean(dueOnly),

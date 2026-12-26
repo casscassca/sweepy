@@ -6,8 +6,9 @@ import { comboTaskName, stackedTaskName } from "@/lib/addon";
 import { lastDoneAtFromRatio } from "@/lib/dirtiness";
 import { daysForFrequency, FREQ_UNITS, splitFrequency, type FreqUnit } from "@/lib/frequency";
 import { allowedMask, DAY_SHORT, encodeAllowedDays } from "@/lib/allowed-days";
-import { activeMonthMask, encodeActiveMonths, MONTH_SHORT, SEASON_PRESETS } from "@/lib/seasons";
+import { activeMonthMask, encodeActiveMonths, isSeasonal, MONTH_SHORT, SEASON_PRESETS } from "@/lib/seasons";
 import { uiDirtAsOf } from "@/lib/vacation";
+import { normalizeWinterRule, WINTER_RULES, type WinterRule } from "@/lib/winter";
 
 export { formatFrequency } from "@/lib/frequency";
 
@@ -21,6 +22,7 @@ export type TaskFormTask = {
   lastDoneAt: string | null;
   allowedDays: string | null;
   activeMonths?: string | null;
+  winterRule?: string | null;
   important?: boolean;
   dueOnly?: boolean;
   hideFromCleaner?: boolean;
@@ -46,9 +48,13 @@ export function parseTaskForm(form: HTMLFormElement) {
   const selected = Array.from(form.querySelectorAll<HTMLInputElement>("input[name=assignable]:checked")).map((el) => el.value);
   const checkedDays = Array.from(form.querySelectorAll<HTMLInputElement>("input[name=day]:checked")).map((el) => Number(el.value));
   const allowedDays = encodeAllowedDays(checkedDays);
+  // Unchecked "Seasonal" (or hidden fields) means all months and any time.
+  const seasonalOn = (form.elements.namedItem("seasonal") as HTMLInputElement | null)?.checked ?? false;
+  const winterField = form.querySelector<HTMLInputElement>("input[name=winterRule]:checked");
+  const winterRule = seasonalOn && winterField ? normalizeWinterRule(winterField.value) : "any";
   const monthInputs = Array.from(form.querySelectorAll<HTMLInputElement>("input[name=month]"));
   const checkedMonths = monthInputs.filter((el) => el.checked).map((el) => Number(el.value));
-  const activeMonths = monthInputs.length > 0 ? encodeActiveMonths(checkedMonths) : undefined;
+  const activeMonths = seasonalOn && monthInputs.length > 0 ? encodeActiveMonths(checkedMonths) : null;
   const dirtRatio = Number((form.elements.namedItem("dirtRatio") as HTMLInputElement).value);
   const lastDone = lastDoneAtFromRatio(dirtRatio, frequencyDays);
   const important = (form.elements.namedItem("important") as HTMLInputElement)?.checked ?? false;
@@ -84,7 +90,8 @@ export function parseTaskForm(form: HTMLFormElement) {
     difficulty,
     frequencyDays,
     allowedDays,
-    ...(activeMonths !== undefined ? { activeMonths } : {}),
+    activeMonths,
+    winterRule,
     assignableUserIds: selected,
     lastDoneAt: lastDone ? lastDone.toISOString() : null,
     important,
@@ -118,6 +125,8 @@ export default function TaskFormFields({
 }) {
   const [allowed, setAllowed] = useState(() => allowedMask(task?.allowedDays));
   const [months, setMonths] = useState(() => activeMonthMask(task?.activeMonths));
+  const [winterRule, setWinterRule] = useState<WinterRule>(() => normalizeWinterRule(task?.winterRule));
+  const [seasonal, setSeasonal] = useState(() => isSeasonal(task?.activeMonths) || normalizeWinterRule(task?.winterRule) !== "any");
   const initialFreq = splitFrequency(task?.frequencyDays ?? 7);
   const [freqCount, setFreqCount] = useState(initialFreq.count);
   const [freqUnit, setFreqUnit] = useState<FreqUnit>(initialFreq.unit);
@@ -370,6 +379,25 @@ export default function TaskFormFields({
         </div>
       )}
       <div>
+        <label className="flex items-center gap-2 cursor-pointer text-sm">
+          <input
+            type="checkbox"
+            name="seasonal"
+            checked={seasonal}
+            onChange={() => setSeasonal((prev) => {
+              if (prev) {
+                setMonths(Array.from({ length: 12 }, () => true));
+                setWinterRule("any");
+              }
+              return !prev;
+            })}
+            className="rounded"
+          />
+          Seasonal
+        </label>
+        {seasonal && (
+          <div className="mt-3 space-y-3 pl-6">
+            <div>
         <label className="block text-xs mb-2" style={{ color: "var(--text3)" }}>
           Months <span style={{ color: "var(--text3)" }}>(when this chore shows up — all on = all year)</span>
         </label>
@@ -426,6 +454,44 @@ export default function TaskFormFields({
         </div>
         {months.every((on) => !on) && (
           <p className="text-xs mt-1.5" style={{ color: "var(--text3)" }}>No months picked — saved as all year.</p>
+        )}
+      </div>
+            <div>
+        <label className="block text-xs mb-2" style={{ color: "var(--text3)" }}>
+          Winter mode <span style={{ color: "var(--text3)" }}>(follows the winter mode toggle in Home Assistant)</span>
+        </label>
+        <div className="flex gap-1.5 flex-wrap" role="radiogroup" aria-label="Winter mode">
+          {WINTER_RULES.map((rule) => {
+            const on = winterRule === rule.value;
+            return (
+              <label key={rule.value} className="cursor-pointer" title={rule.hint}>
+                <input
+                  type="radio"
+                  name="winterRule"
+                  value={rule.value}
+                  checked={on}
+                  onChange={() => setWinterRule(rule.value)}
+                  className="sr-only"
+                />
+                <span
+                  className="inline-flex h-8 px-3 rounded-lg items-center text-xs font-medium transition-all"
+                  style={{
+                    background: on ? "var(--accent)" : "var(--surface2)",
+                    color: on ? "white" : undefined,
+                    border: "1px solid " + (on ? "var(--accent)" : "var(--border)"),
+                  }}
+                >
+                  {rule.label}
+                </span>
+              </label>
+            );
+          })}
+        </div>
+        <p className="text-xs mt-1.5" style={{ color: "var(--text3)" }}>
+          {WINTER_RULES.find((rule) => rule.value === winterRule)?.hint}
+        </p>
+      </div>
+          </div>
         )}
       </div>
       <div>

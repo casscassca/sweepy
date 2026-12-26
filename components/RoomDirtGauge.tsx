@@ -1,15 +1,16 @@
 import { CircleAlert, Sparkles } from "lucide-react";
 import { DIRT_SHOW_AT, cleanlinessPct, dirtColor, dirtWord, roomDirtiness } from "@/lib/dirtiness";
 import { calendarDayStr } from "@/lib/dates";
-import { isInSeason, seasonalLastDone } from "@/lib/seasons";
+import { isChoreActive, seasonalLastDone } from "@/lib/seasons";
+import type { WinterState } from "@/lib/winter";
 
-type TaskDirt = { lastDoneAt: Date | string | null; frequencyDays: number; important?: boolean; activeMonths?: string | null };
+type TaskDirt = { lastDoneAt: Date | string | null; frequencyDays: number; important?: boolean; activeMonths?: string | null; winterRule?: string | null };
 
-export default function RoomDirtGauge({ tasks, asOf }: { tasks: TaskDirt[]; asOf?: Date }) {
+export default function RoomDirtGauge({ tasks, asOf, winter }: { tasks: TaskDirt[]; asOf?: Date; winter?: WinterState | null }) {
   const today = calendarDayStr();
   const counted = tasks
-    .filter((task) => isInSeason(task.activeMonths, today))
-    .map((task) => ({ ...task, lastDoneAt: seasonalLastDone(task, today) }));
+    .filter((task) => isChoreActive(task, today, winter))
+    .map((task) => ({ ...task, lastDoneAt: seasonalLastDone(task, today, winter) }));
   const empty = counted.length === 0;
   const ratio = empty ? 0 : roomDirtiness(counted, asOf);
   const word = empty ? "no chores" : dirtWord(ratio);

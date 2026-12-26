@@ -15,6 +15,7 @@ import {
 } from "./ha-mqtt-payload";
 import { mqttMissingMessage, mqttSettings } from "./mqtt-env";
 import { prisma } from "./prisma";
+import { getWinterState } from "./winter-mode";
 import { loadVacationContext } from "./vacation-db";
 
 export type MqttConn = {
@@ -293,6 +294,7 @@ async function publishInventory(cfg: MqttConn) {
     unassigned: unassigned.map(toHaTask),
     assignments,
     asOf: vac.dirtAsOf,
+    winter: await getWinterState(),
     today,
     topics: cfg.topics,
   });
@@ -324,6 +326,7 @@ function toHaTask(task: {
   lastDoneAt: Date | null;
   allowedDays: string | null;
   activeMonths?: string | null;
+  winterRule?: string | null;
   important: boolean;
   dueOnly: boolean;
   notes: string;
@@ -347,6 +350,7 @@ function toHaTask(task: {
     lastDoneAt: task.lastDoneAt,
     allowedDays: task.allowedDays,
     activeMonths: task.activeMonths,
+    winterRule: task.winterRule,
     important: task.important,
     dueOnly: task.dueOnly,
     notes: task.notes,

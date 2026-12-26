@@ -19,7 +19,22 @@ import { canSpillForCapacity, keepsDueDay, rankForSpill } from "./capacity-polic
 import { dirtAsOfForTask, nextPresentDay, personAway, returnDay } from "./vacation";
 import { applyDirtPause, expireHouseVacation, loadVacationContext } from "./vacation-db";
 import { isAllowedOnDate } from "./allowed-days";
-import { isInSeason, nextAllowedInSeason, seasonalLastDone, withSeasonalDirt } from "./seasons";
+import { isChoreActive, isInSeason, nextAllowedInSeason, seasonalLastDone, withSeasonalDirt } from "./seasons";
+import { getWinterState } from "./winter-mode";
+import type { WinterState } from "./winter";
+
+type WinterTask = { allowedDays?: string | null; activeMonths?: string | null; winterRule?: string | null };
+
+/** Next allowed weekday in season, unless winter mode currently rules the chore out. */
+function nextActiveDay(
+  task: WinterTask,
+  winter: WinterState,
+  from: string,
+  until?: string,
+  allowedDays: string | null | undefined = task.allowedDays,
+): string | null {
+  return nextAllowedInSeason(allowedDays, task.activeMonths, from, until, { winterRule: task.winterRule, winter });
+}
 import { scheduleHaMqttSync } from "./ha-mqtt";
 import { pickAddAssignee } from "./add-to-day";
 import { addDays, format, parseISO } from "date-fns";
@@ -80,17 +95,18 @@ export async function dedupeOpenAssignments() {
 export async function dropCleanUnheldAssignments() {
   const open = await prisma.dailyAssignment.findMany({
     where: { completedAt: null, held: false, parked: false },
-    include: { task: { select: { lastDoneAt: true, frequencyDays: true, oneOff: true, important: true, dueOnly: true, addonName: true, addonFrequencyDays: true, addonPoints: true, addonLastDoneAt: true, addon2Name: true, addon2FrequencyDays: true, addon2Points: true, addon2LastDoneAt: true } } },
+    include: { task: { select: { activeMonths: true, winterRule: true, lastDoneAt: true, frequencyDays: true, oneOff: true, important: true, dueOnly: true, addonName: true, addonFrequencyDays: true, addonPoints: true, addonLastDoneAt: true, addon2Name: true, addon2FrequencyDays: true, addon2Points: true, addon2LastDoneAt: true } } },
   });
   const { house } = await loadVacationContext(todayStr());
   const day = todayStr();
+  const winter = await getWinterState();
   const drop = open
     .filter((a) => {
       if (a.task.oneOff) return false;
       const asOf = house.pauseDirtiness && house.dirtFrozenOn
         ? dirtAsOfForTask(house, day, a.task)
         : new Date(`${a.date}T12:00:00`);
-      return !isTaskEligible(withSeasonalDirt(a.task, a.date), asOf);
+      return !isTaskEligible(withSeasonalDirt(a.task, a.date, winter), asOf);
     })
     .map((a) => a.id);
   if (drop.length > 0) {
@@ -104,11 +120,12 @@ export async function rollForwardPastAssignments(today = todayStr()) {
   const { awayIds } = await loadVacationContext(today);
   const past = await prisma.dailyAssignment.findMany({
     where: { completedAt: null, parked: false, date: { lt: today } },
-    include: { task: { select: { allowedDays: true, activeMonths: true } } },
+    include: { task: { select: { allowedDays: true, activeMonths: true, winterRule: true } } },
   });
+  const winter = await getWinterState();
   for (const a of past) {
     if (awayIds.has(a.userId)) continue;
-    const target = nextAllowedInSeason(a.task.allowedDays, a.task.activeMonths, today);
+    const target = nextActiveDay(a.task, winter, today);
     if (!target) continue;
     await relocateOpen(a.id, a.taskId, target);
   }
@@ -124,6 +141,7 @@ const TASK_LOAD_SELECT = {
   dueOnly: true,
   allowedDays: true,
   activeMonths: true,
+  winterRule: true,
   addonName: true,
   addonFrequencyDays: true,
   addonPoints: true,
@@ -209,6 +227,7 @@ export async function enforceCapacity(fromDate = todayStr(), horizon = 21) {
     },
   });
   const vac = await loadVacationContext(fromDate);
+  const winter = await getWinterState();
   const start = parseISO(`${fromDate}T12:00:00`);
 
   for (let i = 0; i < horizon; i++) {
@@ -262,7 +281,7 @@ export async function enforceCapacity(fromDate = todayStr(), horizon = 21) {
             return {
               ...a,
               exclusive: a.task.assignableUsers.length === 1,
-              dirt: dirtinessRatio(seasonalLastDone(a.task, date), a.task.frequencyDays, taskAsOf),
+              dirt: dirtinessRatio(seasonalLastDone(a.task, date, winter), a.task.frequencyDays, taskAsOf),
               taskAsOf,
             };
           })
@@ -292,9 +311,9 @@ export async function enforceCapacity(fromDate = todayStr(), horizon = 21) {
           continue;
         }
         if (keepsDueDay(spill)) continue;
-        const dest = nextAllowedInSeason(
-          spill.task.allowedDays,
-          spill.task.activeMonths,
+        const dest = nextActiveDay(
+          spill.task,
+          winter,
           nextPresentDay(
             person ?? { vacationOn: false },
             vac.house,
@@ -348,16 +367,20 @@ export async function reshuffleFrom(
  */
 export async function moveOutOfSeasonAssignments(today = todayStr(), horizon = 21) {
   const until = addCalendarDays(today, horizon - 1);
+  const winter = await getWinterState();
   const open = await prisma.dailyAssignment.findMany({
-    where: { completedAt: null, task: { oneOff: false, activeMonths: { not: null } } },
-    include: { task: { select: { allowedDays: true, activeMonths: true } } },
+    where: {
+      completedAt: null,
+      task: { oneOff: false, OR: [{ activeMonths: { not: null } }, { winterRule: { not: "any" } }] },
+    },
+    include: { task: { select: { allowedDays: true, activeMonths: true, winterRule: true } } },
   });
   let moved = 0;
   for (const a of open) {
-    if (isInSeason(a.task.activeMonths, a.date)) continue;
+    if (isChoreActive(a.task, a.date, winter)) continue;
     const from = a.date < today ? today : a.date;
     const target = (a.pinned || a.held) && !a.parked
-      ? nextAllowedInSeason(a.task.allowedDays, a.task.activeMonths, from, until)
+      ? nextActiveDay(a.task, winter, from, until)
       : null;
     if (target && target !== a.date) {
       await relocateOpen(a.id, a.taskId, target);
@@ -399,9 +422,10 @@ export async function prepareAssignments(notBefore = todayStr()) {
 
 async function applyVacation(day: string) {
   const { house, users, awayIds } = await loadVacationContext(day);
+  const winter = await getWinterState();
   const open = await prisma.dailyAssignment.findMany({
     where: { completedAt: null },
-    include: { task: { select: { oneOff: true, allowedDays: true, activeMonths: true } } },
+    include: { task: { select: { oneOff: true, allowedDays: true, activeMonths: true, winterRule: true } } },
   });
   const dismiss: string[] = [];
   for (const a of open) {
@@ -412,7 +436,9 @@ async function applyVacation(day: string) {
 
     if (a.parked) {
       if (!awayToday) {
-        const landing = nextAllowedInSeason(a.task.allowedDays, a.task.activeMonths, day) ?? day;
+        const landing = nextActiveDay(a.task, winter, day);
+        // Winter mode rules it out right now: leave it parked until that changes.
+        if (!landing) continue;
         await relocateOpen(a.id, a.taskId, landing, { parked: false, held: true });
       }
       continue;
@@ -430,7 +456,12 @@ async function applyVacation(day: string) {
     const back = returnDay(person, house, a.date);
     if (back) {
       const from = back > day ? back : day;
-      const landing = nextAllowedInSeason(a.task.allowedDays, a.task.activeMonths, from) ?? from;
+      const landing = nextActiveDay(a.task, winter, from);
+      if (!landing) {
+        await prisma.dailyAssignment.update({ where: { id: a.id }, data: { parked: true, held: true } });
+        dismiss.push(a.id);
+        continue;
+      }
       await relocateOpen(a.id, a.taskId, landing, { held: true, parked: false });
     } else {
       await prisma.dailyAssignment.update({
@@ -448,11 +479,12 @@ async function snapDueOnlyToDueDay(fromDate = todayStr(), horizon = 21) {
   const until = format(addDays(parseISO(`${fromDate}T12:00:00`), horizon - 1), "yyyy-MM-dd");
   const open = await prisma.dailyAssignment.findMany({
     where: { completedAt: null, pinned: false, held: false, parked: false, task: { dueOnly: true, oneOff: false } },
-    include: { task: { select: { lastDoneAt: true, frequencyDays: true, allowedDays: true, activeMonths: true } } },
+    include: { task: { select: { lastDoneAt: true, frequencyDays: true, allowedDays: true, activeMonths: true, winterRule: true } } },
   });
+  const winter = await getWinterState();
   for (const a of open) {
-    const due = dueOnAllowedDay(seasonalLastDone(a.task, fromDate), a.task.frequencyDays, a.task.allowedDays, fromDate);
-    const target = due ? nextAllowedInSeason(a.task.allowedDays, a.task.activeMonths, due, until) : null;
+    const due = dueOnAllowedDay(seasonalLastDone(a.task, fromDate, winter), a.task.frequencyDays, a.task.allowedDays, fromDate);
+    const target = due ? nextActiveDay(a.task, winter, due, until) : null;
     if (!target || target === a.date) continue;
     const clash = await prisma.dailyAssignment.findUnique({
       where: { date_taskId: { date: target, taskId: a.taskId } },
@@ -465,12 +497,13 @@ async function snapDueOnlyToDueDay(fromDate = todayStr(), horizon = 21) {
 async function snapToAllowedDays(fromDate = todayStr()) {
   const open = await prisma.dailyAssignment.findMany({
     where: { completedAt: null, parked: false, held: false, task: { oneOff: false } },
-    include: { task: { select: { allowedDays: true, activeMonths: true } } },
+    include: { task: { select: { allowedDays: true, activeMonths: true, winterRule: true } } },
   });
+  const winter = await getWinterState();
   for (const a of open) {
     if (isAllowedOnDate(a.task.allowedDays, a.date)) continue;
     const from = a.date < fromDate ? fromDate : a.date;
-    const target = nextAllowedInSeason(a.task.allowedDays, a.task.activeMonths, from);
+    const target = nextActiveDay(a.task, winter, from);
     if (!target || target === a.date) continue;
     await relocateOpen(a.id, a.taskId, target);
   }
@@ -536,10 +569,11 @@ async function placeDueOnlyOnDueDays(fromDate: string, horizon: number, onlyDate
 
   const reserved = new Map<string, { pts: number; tasks: number }>();
   const toCreate: Array<{ date: string; userId: string; taskId: string; order: number }> = [];
+  const winter = await getWinterState();
   for (const task of tasks) {
     if (taken.has(task.id)) continue;
-    const due = dueOnAllowedDay(seasonalLastDone(task, fromDate), task.frequencyDays, task.allowedDays, fromDate);
-    let date = due ? nextAllowedInSeason(task.allowedDays, task.activeMonths, due, until) : null;
+    const due = dueOnAllowedDay(seasonalLastDone(task, fromDate, winter), task.frequencyDays, task.allowedDays, fromDate);
+    let date = due ? nextActiveDay(task, winter, due, until) : null;
     if (!date) continue;
 
     const mustOver = task.important;
@@ -564,7 +598,8 @@ async function placeDueOnlyOnDueDays(fromDate: string, horizon: number, onlyDate
         const person = users.find((u) => u.id === uid);
         if (!person) continue;
         const present = nextPresentDay(person, vac.house, date);
-        const next = nextAllowedInSeason(task.allowedDays, task.activeMonths, present) ?? present;
+        const next = nextActiveDay(task, winter, present);
+        if (!next) continue;
         if (!landing || next < landing) landing = next;
       }
       if (!landing) continue;
@@ -592,9 +627,9 @@ async function placeDueOnlyOnDueDays(fromDate: string, horizon: number, onlyDate
 
     let bestUser = await pick(date, allowed);
     if (!bestUser && !mustOver) {
-      const dest = nextAllowedInSeason(
-        task.allowedDays,
-        task.activeMonths,
+      const dest = nextActiveDay(
+        task,
+        winter,
         overflowNextDate(date, allowed.some((uid) => {
           const person = users.find((u) => u.id === uid);
           return person ? personWeekendOn(person) : false;
@@ -630,15 +665,16 @@ async function placeDueOnlyOnDueDays(fromDate: string, horizon: number, onlyDate
 export async function holdAssignmentOnDate(id: string, date: string, opts?: { respectAllowed?: boolean }) {
   const current = await prisma.dailyAssignment.findUnique({
     where: { id },
-    include: { task: { select: { allowedDays: true, activeMonths: true } } },
+    include: { task: { select: { allowedDays: true, activeMonths: true, winterRule: true } } },
   });
   if (!current) return null;
+  const winter = await getWinterState();
   let landing = opts?.respectAllowed === false
     ? date
-    : (nextAllowedInSeason(current.task.allowedDays, current.task.activeMonths, date) ?? date);
+    : (nextActiveDay(current.task, winter, date) ?? date);
   // Tomorrow / Delay ignore allowed weekdays, but a chore still can't land in a month it's off.
   if (!isInSeason(current.task.activeMonths, landing)) {
-    landing = nextAllowedInSeason(null, current.task.activeMonths, landing) ?? landing;
+    landing = nextActiveDay(current.task, winter, landing, undefined, null) ?? landing;
   }
   if (current.date !== landing) {
     const clash = await prisma.dailyAssignment.findUnique({
@@ -684,7 +720,9 @@ export async function addTaskToDate(
   });
   if (!task) return { ok: false as const, status: 404, reason: "task not found" };
   if (task.oneOff) return { ok: false as const, status: 400, reason: "one-off" };
-  const landing = nextAllowedInSeason(task.allowedDays, task.activeMonths, date) ?? date;
+  const winter = await getWinterState();
+  const landing = nextActiveDay(task, winter, date);
+  if (!landing) return { ok: false as const, status: 409, reason: "This chore is paused while winter mode is on or off" };
 
   const people = await prisma.user.findMany({ where: { cleaner: false }, orderBy: { createdAt: "asc" }, select: { id: true } });
   const allowed = task.assignableUsers.length > 0
@@ -784,6 +822,7 @@ export async function runDailyAssignment(
   const targetDate = new Date(date + "T12:00:00"); // noon to avoid DST edge cases
   if (opts?.prepare !== false) await prepareAssignments(householdToday);
   const vac = await loadVacationContext(date);
+  const winter = await getWinterState();
 
   const [tasks, users, existing, openElsewhere] = await Promise.all([
     prisma.task.findMany({
@@ -807,18 +846,18 @@ export async function runDailyAssignment(
   const eligible = tasks
     .filter((t) => !alreadyAssignedIds.has(t.id) && !blockedIds.has(t.id))
     .filter((t) => isAllowedOnDate(t.allowedDays, date))
-    .filter((t) => isInSeason(t.activeMonths, date))
+    .filter((t) => isChoreActive(t, date, winter))
     .map((t) => {
       const asOf = dirtAsOfForTask(vac.house, date, t);
       return {
         task: t,
-        dirt: dirtinessRatio(seasonalLastDone(t, date), t.frequencyDays, asOf),
+        dirt: dirtinessRatio(seasonalLastDone(t, date, winter), t.frequencyDays, asOf),
         exclusive: t.assignableUsers.length === 1,
         important: t.important,
         asOf,
       };
     })
-    .filter(({ task, asOf }) => isTaskEligible(withSeasonalDirt(task, date), asOf))
+    .filter(({ task, asOf }) => isTaskEligible(withSeasonalDirt(task, date, winter), asOf))
     .sort((a, b) => {
       if (a.important !== b.important) return a.important ? -1 : 1;
       if (a.exclusive !== b.exclusive) return a.exclusive ? -1 : 1;
@@ -1052,7 +1091,8 @@ export async function sendNotificationsForUser(
     include: { task: { include: { room: true } } },
     orderBy: { order: "asc" },
   });
-  const inSeason = assignments.filter((a) => a.task.oneOff || isInSeason(a.task.activeMonths, a.date));
+  const winter = await getWinterState();
+  const inSeason = assignments.filter((a) => a.task.oneOff || isChoreActive(a.task, a.date, winter));
   assignments.splice(0, assignments.length, ...inSeason);
   assignments.sort((a, b) => {
     const aImp = a.task.important ? 1 : 0;

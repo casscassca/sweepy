@@ -11,6 +11,8 @@ import { GripVertical, CheckCircle2, Circle, Pencil, Pin, Plus, Star, UserCheck,
 import { assignmentDifficulty, assignmentLabel } from "@/lib/addon";
 import { dirtDetail, dirtinessRatio } from "@/lib/dirtiness";
 import { seasonalLastDone } from "@/lib/seasons";
+import { useWinterMode } from "@/components/WinterModeBadge";
+import type { WinterState } from "@/lib/winter";
 import DirtGauge from "@/components/DirtGauge";
 import { uiDirtAsOf } from "@/lib/vacation";
 import TaskEditModal from "@/components/TaskEditModal";
@@ -37,8 +39,9 @@ function dayLabel(dateStr: string) {
 }
 
 
-function TaskCard({ assignment, users, meId, onComplete, onUncomplete, onRemove, onEdit, onReassign, onPin, dragHandleProps, isDragOverlay, dirtAsOf }: {
+function TaskCard({ assignment, users, meId, onComplete, onUncomplete, onRemove, onEdit, onReassign, onPin, dragHandleProps, isDragOverlay, dirtAsOf, winter }: {
   assignment: Assignment; users: User[]; meId?: string;
+  winter?: WinterState | null;
   onComplete?: (id: string, by: string | null, date?: string, layers?: ("base" | "addon" | "addon2")[]) => void;
   onUncomplete?: (id: string) => void;
   onRemove?: (id: string) => void;
@@ -113,7 +116,7 @@ function TaskCard({ assignment, users, meId, onComplete, onUncomplete, onRemove,
           {!done && !assignment.task.oneOff && (
             <DirtGauge
               size={22}
-              ratio={dirtinessRatio(seasonalLastDone(assignment.task, assignment.date), assignment.task.frequencyDays, uiDirtAsOf(assignment.task, dirtAsOf))}
+              ratio={dirtinessRatio(seasonalLastDone(assignment.task, assignment.date, winter), assignment.task.frequencyDays, uiDirtAsOf(assignment.task, dirtAsOf))}
               title={dirtDetail(assignment.task.lastDoneAt, assignment.task.frequencyDays, uiDirtAsOf(assignment.task, dirtAsOf))}
             />
           )}
@@ -248,6 +251,10 @@ export default function UpcomingPage() {
   const [addingDate, setAddingDate] = useState<string | null>(null);
   const [hideDone, setHideDone] = useHideDone();
   const [dirtAsOf, setDirtAsOf] = useState<Date | undefined>();
+  const winterInfo = useWinterMode();
+  const winterOn = winterInfo ? winterInfo.on : null;
+  const winterChangedAt = winterInfo ? winterInfo.changedAt : null;
+  const winterState = useMemo<WinterState | null>(() => (winterInfo ? { on: winterOn, changedAt: winterChangedAt } : null), [winterInfo, winterOn, winterChangedAt]);
 
   async function load() {
     await Promise.all([
@@ -477,6 +484,7 @@ export default function UpcomingPage() {
                           onReassign={reassign}
                           onPin={pin}
                           dirtAsOf={dirtAsOf}
+                          winter={winterState}
                         />
                       ))}
                       {dayAssignments.length === 0 && (
@@ -493,7 +501,7 @@ export default function UpcomingPage() {
 
           <DragOverlay>
             {activeAssignment && (
-              <TaskCard assignment={activeAssignment} users={users} isDragOverlay dirtAsOf={dirtAsOf} />
+              <TaskCard assignment={activeAssignment} users={users} isDragOverlay dirtAsOf={dirtAsOf} winter={winterState} />
             )}
           </DragOverlay>
         </DndContext>

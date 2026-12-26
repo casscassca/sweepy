@@ -3,6 +3,7 @@ import { cleanerChecklist } from "@/lib/cleaner";
 import { hasCleanerAccess } from "@/lib/cleaner-db";
 import { calendarDayStr } from "@/lib/dates";
 import { prisma } from "@/lib/prisma";
+import { getWinterState } from "@/lib/winter-mode";
 
 export async function GET() {
   if (!await hasCleanerAccess()) {
@@ -26,6 +27,6 @@ export async function GET() {
     }),
   ]);
   return NextResponse.json({
-    sections: cleanerChecklist(rooms, unassigned, calendarDayStr()),
+    sections: cleanerChecklist(rooms, unassigned, calendarDayStr(), await getWinterState()),
   });
 }

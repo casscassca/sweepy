@@ -27,6 +27,8 @@ model Task {
   allowedDays   String?
   // Months (1-12) the chore shows up, comma separated like "11,12,1,2". Null = all year.
   activeMonths  String?
+  // "any" (default), "only" (only during winter mode), or "skip" (skip during winter mode).
+  winterRule    String   @default("any")
   lastDoneAt    DateTime?
   oneOff        Boolean  @default(false)
   important     Boolean  @default(false)
@@ -144,6 +146,11 @@ model Settings {
   dirtFrozenOn       String  @default("")
   backupAt           DateTime?
   cleanerCode        String   @default("")
+  // Last known state of the Home Assistant winter mode toggle, kept so Sweepy
+  // can fall back to it when Home Assistant is unreachable. Not a setting.
+  winterModeOn        Boolean?
+  winterModeChangedAt DateTime?
+  winterModeSeenAt    DateTime?
 }
 
 model CleanerNote {

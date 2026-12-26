@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { calendarDayStr } from "@/lib/dates";
 import { householdLoad } from "@/lib/load";
+import { getWinterState } from "@/lib/winter-mode";
 import { prisma } from "@/lib/prisma";
 import { dirtAsOfDate, type HouseVacation } from "@/lib/vacation";
 
@@ -13,6 +14,7 @@ export async function GET() {
         frequencyDays: true,
         lastDoneAt: true,
         activeMonths: true,
+        winterRule: true,
         addonName: true,
         addonFrequencyDays: true,
         addonPoints: true,
@@ -55,5 +57,5 @@ export async function GET() {
     dirtFrozenOn: "",
   };
 
-  return NextResponse.json(householdLoad(tasks, people, dirtAsOfDate(house, calendarDayStr())));
+  return NextResponse.json(householdLoad(tasks, people, dirtAsOfDate(house, calendarDayStr()), await getWinterState()));
 }
