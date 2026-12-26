@@ -3,6 +3,7 @@ import { prisma } from "./prisma";
 import { WINTER_UNKNOWN, type WinterState } from "./winter";
 import { winterModeEntity } from "./winter-mode-entity";
 import { writeWinterModeToHa } from "./winter-mode-write";
+import { nextWinterChangedAt } from "./winter-mode-changed-at";
 
 export { DEFAULT_WINTER_MODE_ENTITY, winterModeEntity } from "./winter-mode-entity";
 
@@ -75,10 +76,10 @@ async function loadCache() {
 async function record(on: boolean, changedAt: string | null) {
   const r = rt();
   const flipped = r.on !== null && r.on !== on;
-  const changed = r.on !== on || (changedAt !== null && changedAt !== r.changedAt);
+  const nextChangedAt = nextWinterChangedAt({ on: r.on, changedAt: r.changedAt }, on, changedAt);
+  const changed = r.on !== on || nextChangedAt !== r.changedAt;
   r.on = on;
-  if (changedAt) r.changedAt = changedAt;
-  else if (flipped || !r.changedAt) r.changedAt = new Date().toISOString();
+  r.changedAt = nextChangedAt;
   r.seenAt = new Date().toISOString();
   r.live = true;
   r.error = null;
