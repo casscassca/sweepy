@@ -1,13 +1,11 @@
 import { haConfig } from "./ha";
 import { prisma } from "./prisma";
 import { WINTER_UNKNOWN, type WinterState } from "./winter";
+import { winterModeEntity } from "./winter-mode-entity";
+import { writeWinterModeToHa } from "./winter-mode-write";
 
-export const DEFAULT_WINTER_MODE_ENTITY = "input_boolean.elawn_winter_pause";
+export { DEFAULT_WINTER_MODE_ENTITY, winterModeEntity } from "./winter-mode-entity";
 
-export function winterModeEntity(): string {
-  const raw = (process.env.WINTER_MODE_ENTITY ?? "").trim().replace(/^['"]+|['"]+$/g, "");
-  return raw || DEFAULT_WINTER_MODE_ENTITY;
-}
 
 export type WinterModeStatus = {
   on: boolean | null;
@@ -234,4 +232,23 @@ export async function winterModeStatus(): Promise<WinterModeStatus> {
     updatedAt: r.seenAt,
     error: r.live ? null : r.error,
   };
+}
+
+export type SetWinterModeResult =
+  | { ok: true; status: WinterModeStatus }
+  | { ok: false; httpStatus: number; error: string; status: WinterModeStatus };
+
+/**
+ * Change winter mode in Home Assistant, then store it in Sweepy.
+ * If Home Assistant rejects the change or cannot be reached, the stored state is left alone.
+ */
+export async function setWinterMode(on: boolean): Promise<SetWinterModeResult> {
+  startWinterModeSync();
+  await loadCache();
+  const result = await writeWinterModeToHa(on);
+  if (!result.ok) {
+    return { ok: false, httpStatus: result.status, error: result.error, status: await winterModeStatus() };
+  }
+  await record(result.on, result.changedAt);
+  return { ok: true, status: await winterModeStatus() };
 }

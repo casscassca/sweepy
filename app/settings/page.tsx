@@ -1,5 +1,6 @@
 "use client";
-import WinterModeBadge, { useWinterMode } from "@/components/WinterModeBadge";
+import { useWinterMode, type WinterModeInfo } from "@/components/WinterModeBadge";
+import WinterModeToggle from "@/components/WinterModeToggle";
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ChevronDown, ChevronRight, Moon, ScrollText, Sun } from "lucide-react";
@@ -41,7 +42,10 @@ type HaStatus = {
 };
 
 export default function SettingsPage() {
-  const winterInfo = useWinterMode();
+  const polledWinterInfo = useWinterMode();
+  const [winterOverride, setWinterOverride] = useState<{ info: WinterModeInfo; polled: WinterModeInfo | null } | null>(null);
+  // After a confirmed change, show what Home Assistant reported until the next poll.
+  const winterInfo = winterOverride && winterOverride.polled === polledWinterInfo ? winterOverride.info : polledWinterInfo;
   const [webhookUrl, setWebhookUrl] = useState("");
   const [darkMode, setDarkMode] = useState(false);
   const [ha, setHa] = useState<HaStatus | null>(null);
@@ -89,8 +93,12 @@ export default function SettingsPage() {
       <div className="mb-8">
         <h1 className="text-2xl font-semibold tracking-tight">Settings</h1>
         <p className="text-sm mt-1" style={{ color: "var(--text2)" }}>Appearance and Home Assistant</p>
-        <div className="mt-2"><WinterModeBadge info={winterInfo} showDetail /></div>
       </div>
+
+      <WinterModeToggle
+        info={winterInfo}
+        onChanged={(next) => setWinterOverride({ info: next, polled: polledWinterInfo })}
+      />
 
       <div className="p-5 rounded-2xl mb-4" style={{ background: "var(--surface)", border: "1px solid var(--border)", boxShadow: "var(--shadow)" }}>
         <h2 className="font-medium mb-4">Appearance</h2>
