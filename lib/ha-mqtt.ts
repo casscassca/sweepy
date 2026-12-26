@@ -270,7 +270,7 @@ async function publishInventory(cfg: MqttConn) {
       include: { assignableUsers: { include: { user: { select: { name: true } } } }, room: true },
     }),
     prisma.dailyAssignment.findMany({
-      where: { completedAt: null, parked: false, task: { oneOff: false } },
+      where: { completedAt: null, parked: false, skippedAt: null, task: { oneOff: false } },
       include: { user: { select: { id: true, name: true } } },
       orderBy: { date: "asc" },
     }),
@@ -327,6 +327,15 @@ function toHaTask(task: {
   allowedDays: string | null;
   activeMonths?: string | null;
   winterRule?: string | null;
+  notifyAt: string;
+  twoStep: boolean;
+  offStateName: string;
+  onStateName: string;
+  step1Name: string;
+  step2Name: string;
+  stateOn: boolean;
+  stateChangedAt: Date | null;
+  stateChangedBy: string;
   important: boolean;
   dueOnly: boolean;
   notes: string;

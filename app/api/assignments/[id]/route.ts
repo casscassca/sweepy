@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { scheduleHaMqttSync } from "@/lib/ha-mqtt";
 import { prisma } from "@/lib/prisma";
 import { holdAssignmentOnDate } from "@/lib/scheduler";
+import { skipStep } from "@/lib/two-step-db";
 
 export async function DELETE(_req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -10,6 +11,11 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
     include: { task: { select: { oneOff: true, id: true } } },
   });
   if (!assignment) return NextResponse.json({ ok: true });
+  // Removing a cover row is a skip, or it would just come back. Uncover stays until done.
+  if (assignment.step > 0) {
+    if (assignment.step === 1) await skipStep(id);
+    return NextResponse.json({ ok: true });
+  }
   await prisma.dailyAssignment.delete({ where: { id } });
   if (assignment.task.oneOff) {
     const logs = await prisma.completionLog.count({ where: { taskId: assignment.task.id } });

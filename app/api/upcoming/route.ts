@@ -20,7 +20,7 @@ export async function GET(req: Request) {
   try {
     await clearOpenCleanerAssignments();
     const assignments = await prisma.dailyAssignment.findMany({
-      where: { date: { in: days }, parked: false },
+      where: { date: { in: days }, parked: false, skippedAt: null },
       include: {
         task: { include: { room: true, assignableUsers: { include: { user: true } } } },
         user: true,
@@ -29,7 +29,7 @@ export async function GET(req: Request) {
     });
 
     const winter = await getWinterState();
-    const visible = assignments.filter((a) => a.completedAt || a.task.oneOff || isChoreActive(a.task, a.date, winter));
+    const visible = assignments.filter((a) => a.completedAt || a.task.oneOff || a.step === 2 || isChoreActive(a.task, a.date, winter));
     return NextResponse.json({ days, assignments: visible });
   } catch (err) {
     const message = err instanceof Error ? err.message : "upcoming failed";

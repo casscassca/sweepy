@@ -9,6 +9,8 @@ import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-
 import { CSS } from "@dnd-kit/utilities";
 import { GripVertical, CheckCircle2, Circle, Pencil, Pin, Plus, Star, UserCheck, X, RefreshCw } from "lucide-react";
 import { assignmentDifficulty, assignmentLabel } from "@/lib/addon";
+import { stepName } from "@/lib/two-step";
+import StepLine from "@/components/StepLine";
 import { dirtDetail, dirtinessRatio } from "@/lib/dirtiness";
 import { seasonalLastDone } from "@/lib/seasons";
 import { useWinterMode } from "@/components/WinterModeBadge";
@@ -26,7 +28,7 @@ import { invalidateLists, loadJson } from "@/lib/api-cache";
 
 type User = { id: string; name: string; color: string; cleaner?: boolean };
 type Task = TaskFormTask & { room: { id: string; name: string } | null; oneOff?: boolean; roomId?: string | null };
-type Assignment = { id: string; userId: string; date: string; order: number; completedAt: string | null; pinned?: boolean; task: Task; user: User };
+type Assignment = { step?: number; id: string; userId: string; date: string; order: number; completedAt: string | null; pinned?: boolean; task: Task; user: User };
 
 const DIFF_COLOR = ["", "#a78bfa", "#fb923c", "#f87171"];
 const DIFF_LABEL = ["", "quick", "medium", "big job"];
@@ -86,7 +88,7 @@ function TaskCard({ assignment, users, meId, onComplete, onUncomplete, onRemove,
           {assignment.task.important && (
             <Star size={12} fill="currentColor" className="shrink-0" style={{ color: "var(--accent)", textDecoration: "none" }} />
           )}
-          {assignmentLabel(assignment.task, assignment.completedAt)}
+          {assignment.step ? stepName(assignment.task, assignment.step) : assignmentLabel(assignment.task, assignment.completedAt)}
         </span>
         <div className="flex items-center gap-2 mt-0.5 flex-wrap">
           {onReassign ? (
@@ -111,9 +113,12 @@ function TaskCard({ assignment, users, meId, onComplete, onUncomplete, onRemove,
             {assignment.task.oneOff ? "one-off" : assignment.task.room?.name}
           </span>
           <span className="text-xs font-medium px-1.5 py-px rounded-full" style={{ background: DIFF_COLOR[assignmentDifficulty(assignment.task, assignment.completedAt)] + "22", color: DIFF_COLOR[assignmentDifficulty(assignment.task, assignment.completedAt)] }}>
-            {DIFF_LABEL[assignmentDifficulty(assignment.task, assignment.completedAt)]}
+            {assignment.step === 2 ? "no points" : DIFF_LABEL[assignmentDifficulty(assignment.task, assignment.completedAt)]}
           </span>
-          {!done && !assignment.task.oneOff && (
+          {Boolean(assignment.step) && (
+            <StepLine task={assignment.task} step={assignment.step} done={done} onSkip={onRemove ? () => onRemove(assignment.id) : undefined} />
+          )}
+          {!done && !assignment.task.oneOff && !assignment.step && (
             <DirtGauge
               size={22}
               ratio={dirtinessRatio(seasonalLastDone(assignment.task, assignment.date, winter), assignment.task.frequencyDays, uiDirtAsOf(assignment.task, dirtAsOf))}
@@ -147,7 +152,7 @@ function TaskCard({ assignment, users, meId, onComplete, onUncomplete, onRemove,
             <Pencil size={16} />
           </button>
         )}
-        {onRemove && (
+        {onRemove && !assignment.step && (
           <button onClick={() => onRemove(assignment.id)} className="p-2 rounded-lg opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity" style={{ color: "var(--text3)" }} aria-label="Remove task">
             <X size={16} />
           </button>
@@ -202,7 +207,7 @@ function DayBucket({ date, children }: { date: string; children: ReactNode }) {
 }
 
 function SortableTaskCard(props: Parameters<typeof TaskCard>[0]) {
-  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: props.assignment.id });
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: props.assignment.id, disabled: { draggable: Boolean(props.assignment.step) } });
   return (
     <div ref={setNodeRef} style={{ transform: CSS.Transform.toString(transform), transition, opacity: isDragging ? 0.3 : 1 }}>
       <TaskCard {...props} dragHandleProps={{ ...attributes, ...listeners }} />
@@ -451,7 +456,7 @@ export default function UpcomingPage() {
                       {dayLabel(date)}
                     </h2>
                     <span className="text-xs" style={{ color: "var(--text3)" }}>
-                      {dayAssignments.length} tasks · {dayAssignments.reduce((s, a) => s + assignmentDifficulty(a.task, a.completedAt), 0)} pts
+                      {dayAssignments.length} tasks · {dayAssignments.reduce((s, a) => s + (a.step === 2 ? 0 : assignmentDifficulty(a.task, a.completedAt)), 0)} pts
                     </span>
                     {dayAssignments.length > 0 && (
                       <div className="flex-1 h-0.5 rounded-full overflow-hidden" style={{ background: "var(--surface2)" }}>

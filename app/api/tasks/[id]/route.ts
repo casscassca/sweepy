@@ -5,11 +5,14 @@ import { normalizeActiveMonths } from "@/lib/seasons";
 import { normalizeWinterRule } from "@/lib/winter";
 import { scheduleHaMqttSync } from "@/lib/ha-mqtt";
 import { prisma } from "@/lib/prisma";
+import { stepTaskFields } from "@/lib/two-step";
+import { syncTwoStep } from "@/lib/two-step-db";
 import { dropCleanUnheldAssignments, moveOutOfSeasonAssignments } from "@/lib/scheduler";
 
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const { name, roomId, difficulty, frequencyDays, allowedDays, activeMonths, winterRule, assignableUserIds, lastDoneAt, important, dueOnly, hideFromCleaner, notes, addonName, addonFrequencyDays, addonPoints, addonLastDoneAt, addon2Name, addon2FrequencyDays, addon2Points, addon2LastDoneAt } = await req.json();
+  const body = await req.json();
+  const { name, roomId, difficulty, frequencyDays, allowedDays, activeMonths, winterRule, assignableUserIds, lastDoneAt, important, dueOnly, hideFromCleaner, notes, addonName, addonFrequencyDays, addonPoints, addonLastDoneAt, addon2Name, addon2FrequencyDays, addon2Points, addon2LastDoneAt } = body;
   const addon = addonName !== undefined
     ? addonFields({ addonName, addonFrequencyDays, addonPoints, addonLastDoneAt, addon2Name, addon2FrequencyDays, addon2Points, addon2LastDoneAt })
     : null;
@@ -40,10 +43,12 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       ...(hideFromCleaner !== undefined && { hideFromCleaner: Boolean(hideFromCleaner) }),
       ...(notes !== undefined && { notes: typeof notes === "string" ? notes.trim().slice(0, 2000) : "" }),
       ...(addon && addon),
+      ...stepTaskFields(body),
     },
     include: { assignableUsers: { include: { user: true } } },
   });
 
+  await syncTwoStep();
   await dropCleanUnheldAssignments();
   if (activeMonths !== undefined || winterRule !== undefined) await moveOutOfSeasonAssignments();
   scheduleHaMqttSync();

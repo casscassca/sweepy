@@ -4,11 +4,12 @@ import { calendarDayStr } from "@/lib/dates";
 import { isChoreActive, seasonalLastDone } from "@/lib/seasons";
 import type { WinterState } from "@/lib/winter";
 
-type TaskDirt = { lastDoneAt: Date | string | null; frequencyDays: number; important?: boolean; activeMonths?: string | null; winterRule?: string | null };
+type TaskDirt = { lastDoneAt: Date | string | null; frequencyDays: number; important?: boolean; activeMonths?: string | null; winterRule?: string | null; twoStep?: boolean };
 
 export default function RoomDirtGauge({ tasks, asOf, winter }: { tasks: TaskDirt[]; asOf?: Date; winter?: WinterState | null }) {
   const today = calendarDayStr();
   const counted = tasks
+    .filter((task) => !task.twoStep)
     .filter((task) => isChoreActive(task, today, winter))
     .map((task) => ({ ...task, lastDoneAt: seasonalLastDone(task, today, winter) }));
   const empty = counted.length === 0;

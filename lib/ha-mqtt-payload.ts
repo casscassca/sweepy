@@ -10,6 +10,7 @@ import {
   nextAllowedInSeason,
   seasonalLastDone,
 } from "./seasons";
+import { stateName, stepName } from "./two-step";
 import { winterAllows, winterRuleLabel, type WinterState } from "./winter";
 import {
   isChoreActive,
@@ -39,6 +40,15 @@ export type HaMqttTask = {
   addon2Points: number;
   addon2LastDoneAt: Date | string | null;
   assignable: string[];
+  notifyAt?: string;
+  twoStep?: boolean;
+  offStateName?: string;
+  onStateName?: string;
+  step1Name?: string;
+  step2Name?: string;
+  stateOn?: boolean;
+  stateChangedAt?: Date | string | null;
+  stateChangedBy?: string;
   roomId: string | null;
   roomName: string | null;
 };
@@ -200,6 +210,7 @@ function availability(base: string) {
 export function roomState(room: HaMqttRoom, asOf: Date, today: string = calendarDayStr(), winter?: WinterState | null) {
   // Out-of-season chores rest, so they don't drag the room's dirtiness down or up.
   const catalog = room.tasks
+    .filter((task) => !task.twoStep)
     .filter((task) => isChoreActive(task, today, winter))
     .map((task) => ({ ...task, lastDoneAt: seasonalLastDone(task, today, winter) }));
   const empty = catalog.length === 0;
@@ -224,8 +235,9 @@ export function taskState(
   winter?: WinterState | null,
 ) {
   const inSeason = isInSeason(task.activeMonths, today);
-  const dirt = roundDirt(dirtinessRatio(seasonalLastDone(task, today, winter), task.frequencyDays, asOf));
-  const dueDay = dueOnAllowedDay(seasonalLastDone(task, today, winter), task.frequencyDays, task.allowedDays, today);
+  // A two-step chore has a state instead of a dirtiness.
+  const dirt = task.twoStep ? 0 : roundDirt(dirtinessRatio(seasonalLastDone(task, today, winter), task.frequencyDays, asOf));
+  const dueDay = task.twoStep ? null : dueOnAllowedDay(seasonalLastDone(task, today, winter), task.frequencyDays, task.allowedDays, today);
   const addonOn = hasAddon(task);
   const stackOn = hasAddon2(task);
   return {
@@ -237,6 +249,12 @@ export function taskState(
     assigned_date: assignment?.date ?? null,
     assigned_to: assignment?.userName ?? null,
     assigned_to_id: assignment?.userId ?? null,
+    notify_at: task.notifyAt ?? "",
+    two_step: Boolean(task.twoStep),
+    two_step_state: task.twoStep ? stateName(task, Boolean(task.stateOn)) : null,
+    state_changed_at: task.twoStep ? isoOrNull(task.stateChangedAt ?? null) : null,
+    state_changed_by: task.twoStep ? task.stateChangedBy || null : null,
+    next_step: task.twoStep ? stepName(task, task.stateOn ? 2 : 1) : null,
     frequency_days: task.frequencyDays,
     frequency: formatFrequency(task.frequencyDays),
     difficulty: task.difficulty,

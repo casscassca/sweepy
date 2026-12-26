@@ -12,6 +12,10 @@ npm run dev
 
 Uses the same Supabase database as production. Create a login with `node scripts/set-password.js` only if you need a new person.
 
+## Notification times and two-step chores
+
+A chore can have its own notification time. A two-step chore (cover / uncover) offers step 1 on each day its season settings allow, and step 2 only after step 1 is done. Points are charged once, on step 1. The rules live in `lib/two-step.ts`. The API fields are `notifyAt`, `twoStep`, `step1Name`, `step2Name`, `step1At`, `step2At`, `onStateName` and `offStateName`.
+
 ## API token
 
 Other household bots can call `/api/*` with `Authorization: Bearer <token>` instead of a `sweepy_session` cookie. Set `SWEEPY_API_TOKEN` in the NAS `.env` Docker loads (same file as `HA_TOKEN`). Leave it unset to disable token auth. An empty or wrong Bearer token is rejected with `401`.

@@ -29,6 +29,19 @@ model Task {
   activeMonths  String?
   // "any" (default), "only" (only during winter mode), or "skip" (skip during winter mode).
   winterRule    String   @default("any")
+  // "HH:MM" to notify at, or "" to use the person's own notify time.
+  notifyAt      String   @default("")
+  // Two-step chores (cover / uncover). See lib/two-step.ts.
+  twoStep        Boolean   @default(false)
+  offStateName   String    @default("")
+  onStateName    String    @default("")
+  step1Name      String    @default("")
+  step2Name      String    @default("")
+  step1At        String    @default("17:00")
+  step2At        String    @default("07:00")
+  stateOn        Boolean   @default(false)
+  stateChangedAt DateTime?
+  stateChangedBy String    @default("")
   lastDoneAt    DateTime?
   oneOff        Boolean  @default(false)
   important     Boolean  @default(false)
@@ -111,7 +124,12 @@ model DailyAssignment {
   user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   task          Task      @relation(fields: [taskId], references: [id], onDelete: Cascade)
 
-  @@unique([date, taskId])
+  // 0 for ordinary chores. Two-step chores use 1 (cover) and 2 (uncover).
+  step          Int       @default(0)
+  // Skipped for the night: not listed, not charged, and not offered again.
+  skippedAt     DateTime?
+
+  @@unique([date, taskId, step])
   @@index([date])
 }
 

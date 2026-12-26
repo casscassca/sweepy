@@ -11,6 +11,8 @@ import { formatAllowedDays } from "@/lib/allowed-days";
 import { dirtDetail, dirtinessRatio } from "@/lib/dirtiness";
 import { formatActiveMonths, isChoreActive, isSeasonal, isSeasonalCatchUp, isSeasonalDueToday, nextSeasonStartDay, seasonalLastDone } from "@/lib/seasons";
 import { normalizeWinterRule, winterRuleLabel } from "@/lib/winter";
+import StepLine from "@/components/StepLine";
+import { formatClock, stepName } from "@/lib/two-step";
 import WinterModeBadge, { useWinterMode } from "@/components/WinterModeBadge";
 import type { WinterState } from "@/lib/winter";
 import { invalidateLists, loadJson } from "@/lib/api-cache";
@@ -38,6 +40,16 @@ type Task = {
   addon2FrequencyDays?: number;
   addon2Points?: number;
   addon2LastDoneAt?: string | null;
+  notifyAt?: string;
+  twoStep?: boolean;
+  offStateName?: string;
+  onStateName?: string;
+  step1Name?: string;
+  step2Name?: string;
+  step1At?: string;
+  step2At?: string;
+  stateOn?: boolean;
+  stateChangedAt?: string | null;
   assignableUsers: { user: User }[];
 };
 type Room = { id: string; name: string; icon: string; hideFromCleaner?: boolean; tasks: Task[] };
@@ -98,12 +110,13 @@ function CatalogTaskRow({
   winter?: WinterState | null;
 }) {
   const [showWho, setShowWho] = useState(false);
-  const done = doneOn(task.lastDoneAt, today);
+  // A two-step chore always offers its next step, so it never reads as ticked off.
+  const done = !task.twoStep && doneOn(task.lastDoneAt, today);
   const asOf = uiDirtAsOf(task, dirtAsOf);
   const outOfSeason = !isChoreActive(task, today, winter);
   const seasonalLast = seasonalLastDone(task, today, winter);
   const ratio = dirtinessRatio(seasonalLast, task.frequencyDays, asOf);
-  const catchUp = isSeasonalCatchUp(task, asOf, today, winter);
+  const catchUp = !task.twoStep && isSeasonalCatchUp(task, asOf, today, winter);
   const winterRule = normalizeWinterRule(task.winterRule);
 
   function markMine() {
@@ -116,16 +129,19 @@ function CatalogTaskRow({
       <button
         type="button"
         onClick={() => { if (done) onUncomplete(); else markMine(); }}
-        aria-label={done ? "Mark incomplete" : "Mark complete"}
+        aria-label={done ? "Mark incomplete" : task.twoStep ? stepName(task, task.stateOn ? 2 : 1) : "Mark complete"}
+        title={task.twoStep ? stepName(task, task.stateOn ? 2 : 1) : undefined}
         className="shrink-0 min-h-11 w-9 flex items-center justify-center"
         style={{ color: done ? "var(--green)" : "var(--text3)" }}
       >
         {done ? <CheckCircle2 size={22} /> : <Circle size={22} />}
       </button>
-      <DirtGauge
-        ratio={ratio}
-        title={dirtDetail(task.lastDoneAt, task.frequencyDays, asOf)}
-      />
+      {!task.twoStep && (
+        <DirtGauge
+          ratio={ratio}
+          title={dirtDetail(task.lastDoneAt, task.frequencyDays, asOf)}
+        />
+      )}
       <div className="flex-1 min-w-0">
         <div
           className="text-sm font-medium flex items-center gap-1.5"
@@ -138,7 +154,12 @@ function CatalogTaskRow({
         </div>
         <div className="flex items-center gap-2 mt-1 flex-wrap">
           <DiffBadge n={displayTaskDifficulty(task)} />
-          <span className="text-xs" style={{ color: "var(--text3)" }}>{freqLabel(task.frequencyDays)}</span>
+          {task.twoStep
+            ? <StepLine task={task} />
+            : <span className="text-xs" style={{ color: "var(--text3)" }}>{freqLabel(task.frequencyDays)}</span>}
+          {task.notifyAt && !task.twoStep && (
+            <span className="text-xs" style={{ color: "var(--text3)" }}>{formatClock(task.notifyAt)}</span>
+          )}
           {task.hideFromCleaner && (
             <span className="inline-flex" title="Hidden from the cleaner" aria-label="Hidden from the cleaner">
               <EyeOff size={12} style={{ color: "var(--text3)" }} />
@@ -388,6 +409,8 @@ export default function RoomsPage() {
     });
     if (!res.ok) await load();
     else invalidateLists();
+    // The state is worked out on the server.
+    if (res.ok && rooms.some((room) => room.tasks.some((t) => t.id === taskId && t.twoStep))) await load();
   }
 
   async function uncompleteTask(taskId: string) {
@@ -411,8 +434,8 @@ export default function RoomsPage() {
           const roomMatch = room.name.toLowerCase().includes(q);
           if (!roomMatch) tasks = tasks.filter((t) => t.name.toLowerCase().includes(q));
         }
-        if (dueFilter === "overdue") tasks = tasks.filter((t) => isSeasonalCatchUp(t, uiDirtAsOf(t, dirtAsOf), undefined, winterState));
-        if (dueFilter === "due") tasks = tasks.filter((t) => isSeasonalDueToday(t, uiDirtAsOf(t, dirtAsOf), undefined, winterState));
+        if (dueFilter === "overdue") tasks = tasks.filter((t) => !t.twoStep && isSeasonalCatchUp(t, uiDirtAsOf(t, dirtAsOf), undefined, winterState));
+        if (dueFilter === "due") tasks = tasks.filter((t) => !t.twoStep && isSeasonalDueToday(t, uiDirtAsOf(t, dirtAsOf), undefined, winterState));
         return { ...room, tasks };
       })
       .filter((room) => {

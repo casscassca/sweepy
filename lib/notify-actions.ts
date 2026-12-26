@@ -5,6 +5,7 @@ import { completeAssignment } from "./complete";
 import { appendIntegrationLog } from "./integration-log";
 import { ignoreNotifyAction, parseNotifyAction } from "./notify-action";
 import { dismissAssignmentNotify, holdAssignmentOnDate } from "./scheduler";
+import { skipStep } from "./two-step-db";
 
 export type { NotifyActionKind } from "./notify-action";
 export { parseNotifyAction } from "./notify-action";
@@ -99,6 +100,18 @@ export async function applyNotifyAction(opts: {
 
   if (assignment.completedAt) {
     return { ok: true as const, alreadyDone: true };
+  }
+
+  if (parsed.kind === "skip") {
+    const skipped = await skipStep(assignment.id);
+    await appendIntegrationLog({
+      kind: "webhook",
+      ok: skipped.ok,
+      userName: actorName,
+      summary: skipped.ok ? `${actorName} skipped ${assignment.task.name}` : `${actorName} could not skip ${assignment.task.name}`,
+      detail: opts.source,
+    });
+    return skipped;
   }
 
   if (parsed.kind === "tomorrow") {

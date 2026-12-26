@@ -1,5 +1,5 @@
 import cron from "node-cron";
-import { reshuffleFrom, sendDueReminders, sendNotificationsForTime, sendNudgesForTime } from "./scheduler";
+import { reshuffleFrom, sendDueReminders, sendNotificationsForTime, sendNudgesForTime, sendTimedTaskNotifications } from "./scheduler";
 import { format } from "date-fns";
 
 let started = false;
@@ -22,6 +22,7 @@ export function startCron() {
     await sendNotificationsForTime(timeStr);
     await sendNudgesForTime(timeStr);
     await sendDueReminders();
+    await sendTimedTaskNotifications(timeStr);
   });
 
   console.log("[cron] Scheduler started");

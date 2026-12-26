@@ -12,13 +12,15 @@ import CompleteAsMenu from "@/components/CompleteAsMenu";
 import PersonMenu from "@/components/PersonMenu";
 import TaskNote from "@/components/TaskNote";
 import { assignmentDifficulty, assignmentLabel } from "@/lib/addon";
+import { stepName } from "@/lib/two-step";
+import StepLine from "@/components/StepLine";
 import { useHideDone } from "@/lib/hide-done";
 import { invalidateLists, loadJson } from "@/lib/api-cache";
 
 type User = { id: string; name: string; color: string; dailyTaskLimit?: number; cleaner?: boolean };
 type CleanerNote = { id: string; body: string; createdAt: string };
 type Task = { id: string; name: string; difficulty: number; oneOff?: boolean; important?: boolean; notes?: string; addonName?: string; addonFrequencyDays?: number; addonPoints?: number; addonLastDoneAt?: string | null; addon2Name?: string; addon2FrequencyDays?: number; addon2Points?: number; addon2LastDoneAt?: string | null; lastDoneAt?: string | null; frequencyDays?: number; dueOnly?: boolean; room: { name: string } | null };
-type Assignment = { id: string; userId: string; order: number; completedAt: string | null; pinned?: boolean; task: Task; user: User };
+type Assignment = { step?: number; id: string; userId: string; order: number; completedAt: string | null; pinned?: boolean; task: Task; user: User };
 
 const DIFF_COLOR = ["", "#a78bfa", "#fb923c", "#f87171"];
 const DIFF_LABEL = ["", "quick", "medium", "big job"];
@@ -58,15 +60,18 @@ function SortableItem({ assignment, users, meId, onComplete, onUncomplete, onRem
           {assignment.task.important && (
             <Star size={12} fill="currentColor" className="shrink-0" style={{ color: "var(--accent)", textDecoration: "none" }} />
           )}
-          {assignmentLabel(assignment.task, assignment.completedAt)}
+          {assignment.step ? stepName(assignment.task, assignment.step) : assignmentLabel(assignment.task, assignment.completedAt)}
         </span>
         <div className="flex items-center gap-2 mt-0.5 flex-wrap">
           <span className="text-xs" style={{ color: "var(--text3)" }}>
             {assignment.task.oneOff ? "one-off" : assignment.task.room?.name}
           </span>
           <span className="text-xs font-medium px-1.5 py-px rounded-full" style={{ background: DIFF_COLOR[assignmentDifficulty(assignment.task, assignment.completedAt)] + "22", color: DIFF_COLOR[assignmentDifficulty(assignment.task, assignment.completedAt)] }}>
-            {DIFF_LABEL[assignmentDifficulty(assignment.task, assignment.completedAt)]}
+            {assignment.step === 2 ? "no points" : DIFF_LABEL[assignmentDifficulty(assignment.task, assignment.completedAt)]}
           </span>
+          {Boolean(assignment.step) && (
+            <StepLine task={assignment.task} step={assignment.step} done={done} onSkip={() => onRemove(assignment.id)} />
+          )}
         </div>
         {!done && <TaskNote notes={assignment.task.notes} />}
       </div>
@@ -95,7 +100,7 @@ function SortableItem({ assignment, users, meId, onComplete, onUncomplete, onRem
             <UserCheck size={16} />
           </button>
         )}
-        <button type="button" onClick={() => onRemove(assignment.id)} className="p-2 rounded-lg opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity" style={{ color: "var(--text3)" }} title="Remove from today" aria-label="Remove from today">
+        <button type="button" hidden={Boolean(assignment.step)} onClick={() => onRemove(assignment.id)} className="p-2 rounded-lg opacity-100 md:opacity-0 md:group-hover:opacity-100 transition-opacity" style={{ color: "var(--text3)" }} title="Remove from today" aria-label="Remove from today">
           <X size={16} />
         </button>
         <button

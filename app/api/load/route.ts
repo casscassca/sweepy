@@ -8,7 +8,7 @@ import { dirtAsOfDate, type HouseVacation } from "@/lib/vacation";
 export async function GET() {
   const [tasks, people, settings] = await Promise.all([
     prisma.task.findMany({
-      where: { oneOff: false },
+      where: { oneOff: false, twoStep: false },
       select: {
         difficulty: true,
         frequencyDays: true,

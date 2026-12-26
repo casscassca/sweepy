@@ -5,9 +5,12 @@ import { normalizeActiveMonths } from "@/lib/seasons";
 import { normalizeWinterRule } from "@/lib/winter";
 import { scheduleHaMqttSync } from "@/lib/ha-mqtt";
 import { prisma } from "@/lib/prisma";
+import { stepTaskFields } from "@/lib/two-step";
+import { syncTwoStep } from "@/lib/two-step-db";
 
 export async function POST(req: Request) {
-  const { name, roomId, difficulty, frequencyDays, allowedDays, activeMonths, winterRule, assignableUserIds, lastDoneAt, important, dueOnly, hideFromCleaner, notes, addonName, addonFrequencyDays, addonPoints, addonLastDoneAt, addon2Name, addon2FrequencyDays, addon2Points, addon2LastDoneAt } = await req.json();
+  const body = await req.json();
+  const { name, roomId, difficulty, frequencyDays, allowedDays, activeMonths, winterRule, assignableUserIds, lastDoneAt, important, dueOnly, hideFromCleaner, notes, addonName, addonFrequencyDays, addonPoints, addonLastDoneAt, addon2Name, addon2FrequencyDays, addon2Points, addon2LastDoneAt } = body;
   const addon = addonFields({ addonName, addonFrequencyDays, addonPoints, addonLastDoneAt, addon2Name, addon2FrequencyDays, addon2Points, addon2LastDoneAt });
 
   const task = await prisma.task.create({
@@ -25,6 +28,7 @@ export async function POST(req: Request) {
       hideFromCleaner: Boolean(hideFromCleaner),
       notes: typeof notes === "string" ? notes.trim().slice(0, 2000) : "",
       ...addon,
+      ...stepTaskFields(body),
       assignableUsers: assignableUserIds?.length
         ? { create: assignableUserIds.map((userId: string) => ({ userId })) }
         : undefined,
@@ -32,6 +36,7 @@ export async function POST(req: Request) {
     include: { assignableUsers: { include: { user: true } } },
   });
 
+  if (task.twoStep) await syncTwoStep();
   scheduleHaMqttSync();
   return NextResponse.json(task, { status: 201 });
 }
