@@ -26,6 +26,7 @@ type Runtime = {
   seenAt: string | null;
   error: string | null;
   loadedCache: boolean;
+  cacheLoad: Promise<void> | null;
   socket: WebSocket | null;
 };
 
@@ -42,6 +43,7 @@ function rt(): Runtime {
       seenAt: null,
       error: null,
       loadedCache: false,
+      cacheLoad: null,
       socket: null,
     };
   }
@@ -54,9 +56,15 @@ function parseOn(state: unknown): boolean | null {
   return null;
 }
 
-async function loadCache() {
+/** Load the stored state once; concurrent callers wait for the same load to finish. */
+function loadCache(): Promise<void> {
   const r = rt();
-  if (r.loadedCache) return;
+  if (!r.cacheLoad) r.cacheLoad = doLoadCache();
+  return r.cacheLoad;
+}
+
+async function doLoadCache() {
+  const r = rt();
   r.loadedCache = true;
   try {
     const s = await prisma.settings.findUnique({
@@ -74,6 +82,9 @@ async function loadCache() {
 }
 
 async function record(on: boolean, changedAt: string | null) {
+  // Compare against the stored state, not an empty runtime: the websocket can
+  // report before the stored state has loaded, and a restart must not look new.
+  await loadCache();
   const r = rt();
   const flipped = r.on !== null && r.on !== on;
   const nextChangedAt = nextWinterChangedAt({ on: r.on, changedAt: r.changedAt }, on, changedAt);
