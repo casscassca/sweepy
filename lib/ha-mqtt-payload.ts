@@ -1,6 +1,15 @@
 import { formatAllowedDays } from "./allowed-days";
-import { displayTaskName, hasAddon, hasAddon2, isAddon2Due, isAddonDue, isCatchUpTask, isDueToday } from "./addon";
+import { displayTaskName, hasAddon, hasAddon2, isAddon2Due, isAddonDue } from "./addon";
 import { cleanlinessPct, dirtinessRatio, dirtWord, dueOnAllowedDay, roomDirtiness } from "./dirtiness";
+import { calendarDayStr } from "./dates";
+import {
+  formatActiveMonths,
+  isInSeason,
+  isSeasonalCatchUp,
+  isSeasonalDueToday,
+  nextAllowedInSeason,
+  seasonalLastDone,
+} from "./seasons";
 import { formatFrequency } from "./frequency";
 
 export const UNASSIGNED_ROOM_ID = "unassigned";
@@ -12,6 +21,7 @@ export type HaMqttTask = {
   frequencyDays: number;
   lastDoneAt: Date | string | null;
   allowedDays: string | null;
+  activeMonths?: string | null;
   important: boolean;
   dueOnly: boolean;
   notes: string;
@@ -182,8 +192,11 @@ function availability(base: string) {
   };
 }
 
-export function roomState(room: HaMqttRoom, asOf: Date) {
-  const catalog = room.tasks;
+export function roomState(room: HaMqttRoom, asOf: Date, today: string = calendarDayStr()) {
+  // Out-of-season chores rest, so they don't drag the room's dirtiness down or up.
+  const catalog = room.tasks
+    .filter((task) => isInSeason(task.activeMonths, today))
+    .map((task) => ({ ...task, lastDoneAt: seasonalLastDone(task, today) }));
   const empty = catalog.length === 0;
   const dirt = empty ? 0 : roundDirt(roomDirtiness(catalog, asOf));
   const clean = empty ? 0 : Math.round(cleanlinessPct(dirt));
@@ -204,7 +217,9 @@ export function taskState(
   asOf: Date,
   today: string,
 ) {
-  const dirt = roundDirt(dirtinessRatio(task.lastDoneAt, task.frequencyDays, asOf));
+  const inSeason = isInSeason(task.activeMonths, today);
+  const dirt = roundDirt(dirtinessRatio(seasonalLastDone(task, today), task.frequencyDays, asOf));
+  const dueDay = dueOnAllowedDay(seasonalLastDone(task, today), task.frequencyDays, task.allowedDays, today);
   const addonOn = hasAddon(task);
   const stackOn = hasAddon2(task);
   return {
@@ -212,7 +227,7 @@ export function taskState(
     dirt_word: dirtWord(dirt),
     cleanliness_pct: Math.round(cleanlinessPct(dirt)),
     last_done_at: isoOrNull(task.lastDoneAt),
-    due_date: dueOnAllowedDay(task.lastDoneAt, task.frequencyDays, task.allowedDays, today),
+    due_date: dueDay ? nextAllowedInSeason(task.allowedDays, task.activeMonths, dueDay) : null,
     assigned_date: assignment?.date ?? null,
     assigned_to: assignment?.userName ?? null,
     assigned_to_id: assignment?.userId ?? null,
@@ -222,6 +237,8 @@ export function taskState(
     important: task.important,
     due_only: task.dueOnly,
     allowed_days: formatAllowedDays(task.allowedDays) || "any",
+    active_months: formatActiveMonths(task.activeMonths) || "all year",
+    in_season: inSeason,
     notes: task.notes,
     addon_name: addonOn ? task.addonName.trim() : "",
     addon_frequency_days: addonOn ? task.addonFrequencyDays : 0,
@@ -233,8 +250,8 @@ export function taskState(
     addon2_points: stackOn ? task.addon2Points : 0,
     addon2_last_done_at: stackOn ? isoOrNull(task.addon2LastDoneAt) : null,
     addon2_due: isAddon2Due(task, asOf),
-    overdue: isCatchUpTask(task, asOf),
-    due_today: isDueToday(task, asOf),
+    overdue: isSeasonalCatchUp(task, asOf, today),
+    due_today: isSeasonalDueToday(task, asOf, today),
     assignable: task.assignable,
     room: task.roomName,
     room_id: task.roomId,
@@ -560,7 +577,7 @@ export function buildPublishPlan(opts: {
     pushDiscovery("sensor", roomObjectId(room.id), roomDiscovery(room, topics));
     messages.push({
       topic: `${topics.base}/room/${room.id}/state`,
-      payload: JSON.stringify(roomState(room, asOf)),
+      payload: JSON.stringify(roomState(room, asOf, today)),
       retain: true,
     });
     for (const task of room.tasks) publishTask(task);

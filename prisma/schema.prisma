@@ -25,6 +25,8 @@ model Task {
   difficulty    Int      @default(1)
   frequencyDays Int      @default(7)
   allowedDays   String?
+  // Months (1-12) the chore shows up, comma separated like "11,12,1,2". Null = all year.
+  activeMonths  String?
   lastDoneAt    DateTime?
   oneOff        Boolean  @default(false)
   important     Boolean  @default(false)

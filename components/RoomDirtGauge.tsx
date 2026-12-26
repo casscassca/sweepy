@@ -1,11 +1,17 @@
 import { CircleAlert, Sparkles } from "lucide-react";
 import { DIRT_SHOW_AT, cleanlinessPct, dirtColor, dirtWord, roomDirtiness } from "@/lib/dirtiness";
+import { calendarDayStr } from "@/lib/dates";
+import { isInSeason, seasonalLastDone } from "@/lib/seasons";
 
-type TaskDirt = { lastDoneAt: Date | string | null; frequencyDays: number; important?: boolean };
+type TaskDirt = { lastDoneAt: Date | string | null; frequencyDays: number; important?: boolean; activeMonths?: string | null };
 
 export default function RoomDirtGauge({ tasks, asOf }: { tasks: TaskDirt[]; asOf?: Date }) {
-  const empty = tasks.length === 0;
-  const ratio = empty ? 0 : roomDirtiness(tasks, asOf);
+  const today = calendarDayStr();
+  const counted = tasks
+    .filter((task) => isInSeason(task.activeMonths, today))
+    .map((task) => ({ ...task, lastDoneAt: seasonalLastDone(task, today) }));
+  const empty = counted.length === 0;
+  const ratio = empty ? 0 : roomDirtiness(counted, asOf);
   const word = empty ? "no chores" : dirtWord(ratio);
   const justDone = !empty && ratio < DIRT_SHOW_AT / 3;
   const sparkling = !empty && cleanlinessPct(ratio) >= 80;

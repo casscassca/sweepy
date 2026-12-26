@@ -6,6 +6,7 @@ import { comboTaskName, stackedTaskName } from "@/lib/addon";
 import { lastDoneAtFromRatio } from "@/lib/dirtiness";
 import { daysForFrequency, FREQ_UNITS, splitFrequency, type FreqUnit } from "@/lib/frequency";
 import { allowedMask, DAY_SHORT, encodeAllowedDays } from "@/lib/allowed-days";
+import { activeMonthMask, encodeActiveMonths, MONTH_SHORT, SEASON_PRESETS } from "@/lib/seasons";
 import { uiDirtAsOf } from "@/lib/vacation";
 
 export { formatFrequency } from "@/lib/frequency";
@@ -19,6 +20,7 @@ export type TaskFormTask = {
   frequencyDays: number;
   lastDoneAt: string | null;
   allowedDays: string | null;
+  activeMonths?: string | null;
   important?: boolean;
   dueOnly?: boolean;
   hideFromCleaner?: boolean;
@@ -44,6 +46,9 @@ export function parseTaskForm(form: HTMLFormElement) {
   const selected = Array.from(form.querySelectorAll<HTMLInputElement>("input[name=assignable]:checked")).map((el) => el.value);
   const checkedDays = Array.from(form.querySelectorAll<HTMLInputElement>("input[name=day]:checked")).map((el) => Number(el.value));
   const allowedDays = encodeAllowedDays(checkedDays);
+  const monthInputs = Array.from(form.querySelectorAll<HTMLInputElement>("input[name=month]"));
+  const checkedMonths = monthInputs.filter((el) => el.checked).map((el) => Number(el.value));
+  const activeMonths = monthInputs.length > 0 ? encodeActiveMonths(checkedMonths) : undefined;
   const dirtRatio = Number((form.elements.namedItem("dirtRatio") as HTMLInputElement).value);
   const lastDone = lastDoneAtFromRatio(dirtRatio, frequencyDays);
   const important = (form.elements.namedItem("important") as HTMLInputElement)?.checked ?? false;
@@ -79,6 +84,7 @@ export function parseTaskForm(form: HTMLFormElement) {
     difficulty,
     frequencyDays,
     allowedDays,
+    ...(activeMonths !== undefined ? { activeMonths } : {}),
     assignableUserIds: selected,
     lastDoneAt: lastDone ? lastDone.toISOString() : null,
     important,
@@ -111,6 +117,7 @@ export default function TaskFormFields({
   dirtAsOf?: Date;
 }) {
   const [allowed, setAllowed] = useState(() => allowedMask(task?.allowedDays));
+  const [months, setMonths] = useState(() => activeMonthMask(task?.activeMonths));
   const initialFreq = splitFrequency(task?.frequencyDays ?? 7);
   const [freqCount, setFreqCount] = useState(initialFreq.count);
   const [freqUnit, setFreqUnit] = useState<FreqUnit>(initialFreq.unit);
@@ -362,6 +369,65 @@ export default function TaskFormFields({
           )}
         </div>
       )}
+      <div>
+        <label className="block text-xs mb-2" style={{ color: "var(--text3)" }}>
+          Months <span style={{ color: "var(--text3)" }}>(when this chore shows up — all on = all year)</span>
+        </label>
+        <div className="grid grid-cols-6 gap-1.5">
+          {MONTH_SHORT.map((label, i) => {
+            const on = months[i];
+            return (
+              <label key={label} className="flex flex-col items-center gap-1 cursor-pointer">
+                <input
+                  type="checkbox"
+                  name="month"
+                  value={i + 1}
+                  checked={on}
+                  onChange={() => setMonths((prev) => {
+                    const next = [...prev];
+                    next[i] = !next[i];
+                    return next;
+                  })}
+                  className="sr-only"
+                />
+                <span
+                  className="w-full h-8 rounded-lg flex items-center justify-center text-xs font-medium transition-all"
+                  style={{
+                    background: on ? "var(--accent)" : "var(--surface2)",
+                    color: on ? "white" : undefined,
+                    border: `1px solid ${on ? "var(--accent)" : "var(--border)"}`,
+                  }}
+                >
+                  {label}
+                </span>
+              </label>
+            );
+          })}
+        </div>
+        <div className="flex gap-1.5 flex-wrap mt-2">
+          {[{ label: "All year", months: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] }, ...SEASON_PRESETS].map((preset) => {
+            const active = months.every((on, i) => on === preset.months.includes(i + 1));
+            return (
+              <button
+                key={preset.label}
+                type="button"
+                onClick={() => setMonths(Array.from({ length: 12 }, (_, i) => preset.months.includes(i + 1)))}
+                className="px-2.5 py-1 rounded-lg text-xs font-medium transition-all"
+                style={{
+                  background: active ? "var(--accent)" : "var(--surface2)",
+                  color: active ? "white" : "var(--text3)",
+                  border: `1px solid ${active ? "var(--accent)" : "var(--border)"}`,
+                }}
+              >
+                {preset.label}
+              </button>
+            );
+          })}
+        </div>
+        {months.every((on) => !on) && (
+          <p className="text-xs mt-1.5" style={{ color: "var(--text3)" }}>No months picked — saved as all year.</p>
+        )}
+      </div>
       <div>
         <label className="block text-xs mb-2" style={{ color: "var(--text3)" }}>
           Allowed days <span style={{ color: "var(--text3)" }}>(blank = any day)</span>

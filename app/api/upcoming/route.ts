@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { format, addDays, parseISO } from "date-fns";
 import { clearOpenCleanerAssignments } from "@/lib/cleaner-db";
+import { isInSeason } from "@/lib/seasons";
 
 function daysFrom(from: string | null, count = 21): string[] {
   const start = from && /^\d{4}-\d{2}-\d{2}$/.test(from)
@@ -26,7 +27,8 @@ export async function GET(req: Request) {
       orderBy: [{ date: "asc" }, { userId: "asc" }, { order: "asc" }],
     });
 
-    return NextResponse.json({ days, assignments });
+    const visible = assignments.filter((a) => a.completedAt || a.task.oneOff || isInSeason(a.task.activeMonths, a.date));
+    return NextResponse.json({ days, assignments: visible });
   } catch (err) {
     const message = err instanceof Error ? err.message : "upcoming failed";
     console.error("[upcoming]", err);

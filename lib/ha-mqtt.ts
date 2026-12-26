@@ -323,6 +323,7 @@ function toHaTask(task: {
   frequencyDays: number;
   lastDoneAt: Date | null;
   allowedDays: string | null;
+  activeMonths?: string | null;
   important: boolean;
   dueOnly: boolean;
   notes: string;
@@ -345,6 +346,7 @@ function toHaTask(task: {
     frequencyDays: task.frequencyDays,
     lastDoneAt: task.lastDoneAt,
     allowedDays: task.allowedDays,
+    activeMonths: task.activeMonths,
     important: task.important,
     dueOnly: task.dueOnly,
     notes: task.notes,

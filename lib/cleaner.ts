@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "crypto";
 import { hasAddon, hasAddon2, isAddon2Due, isAddonDue, type AddonFields } from "./addon";
+import { isInSeason } from "./seasons";
 
 export type CleanerLayer = "base" | "addon" | "addon2";
 
@@ -30,12 +31,14 @@ export type CleanerSection = {
   lines: CleanerLine[];
 };
 
+type CleanerTask = AddonFields & { id: string; hideFromCleaner?: boolean; oneOff?: boolean; activeMonths?: string | null };
+
 type CleanerRoom = {
   id: string;
   name: string;
   icon: string;
   hideFromCleaner?: boolean;
-  tasks: AddonFields & { id: string; hideFromCleaner?: boolean; oneOff?: boolean }[];
+  tasks: CleanerTask[];
 };
 
 /** First letter only, so "mop floors" becomes "Mop floors". */
@@ -46,10 +49,12 @@ export function capitalizeFirst(name: string) {
 }
 
 export function linesForCleaner(
-  task: AddonFields & { id: string; hideFromCleaner?: boolean; oneOff?: boolean },
-  _today: string,
+  task: CleanerTask,
+  today: string,
 ): CleanerLine[] {
   if (task.oneOff || task.hideFromCleaner) return [];
+  // Seasonal chores rest outside their months, so they leave the cleaner's list too.
+  if (!isInSeason(task.activeMonths, today)) return [];
   const lines: CleanerLine[] = [
     {
       taskId: task.id,

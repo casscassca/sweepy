@@ -2,9 +2,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { Check, Plus, Search } from "lucide-react";
 import { invalidateLists, loadJson } from "@/lib/api-cache";
+import { isInSeason } from "@/lib/seasons";
 
 type User = { id: string; name: string; color: string };
-type CatalogTask = { id: string; name: string; difficulty: number };
+type CatalogTask = { id: string; name: string; difficulty: number; activeMonths?: string | null };
 type Room = { id: string; name: string; icon: string; tasks: CatalogTask[] };
 
 const DIFF = [
@@ -54,16 +55,20 @@ export default function AddToDaySheet({
     }
   }, [defaultUserId, users, assigneeId]);
 
+  // Chores that are out of season on this day can't be planned onto it.
+  const inSeasonRooms = useMemo(() => rooms
+    .map((room) => ({ ...room, tasks: room.tasks.filter((t) => isInSeason(t.activeMonths, date)) }))
+    .filter((room) => room.tasks.length > 0), [rooms, date]);
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return rooms;
-    return rooms
+    if (!q) return inSeasonRooms;
+    return inSeasonRooms
       .map((room) => ({
         ...room,
         tasks: room.tasks.filter((t) => t.name.toLowerCase().includes(q) || room.name.toLowerCase().includes(q)),
       }))
       .filter((room) => room.tasks.length > 0);
-  }, [rooms, query]);
+  }, [inSeasonRooms, query]);
 
   const typedName = query.trim();
   const exactMatch = typedName.length > 0 && rooms.some((room) =>

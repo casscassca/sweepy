@@ -6,9 +6,10 @@ import TaskFormFields, { formatFrequency, parseTaskForm } from "@/components/Tas
 import CompleteAsMenu from "@/components/CompleteAsMenu";
 import RoomDirtGauge from "@/components/RoomDirtGauge";
 import DirtGauge from "@/components/DirtGauge";
-import { addonDetail, displayTaskDifficulty, displayTaskName, hasAddon, isCatchUpTask, isDueToday } from "@/lib/addon";
+import { addonDetail, displayTaskDifficulty, displayTaskName, hasAddon } from "@/lib/addon";
 import { formatAllowedDays } from "@/lib/allowed-days";
 import { dirtDetail, dirtinessRatio } from "@/lib/dirtiness";
+import { formatActiveMonths, isInSeason, isSeasonal, isSeasonalCatchUp, isSeasonalDueToday, nextSeasonStartDay, seasonalLastDone } from "@/lib/seasons";
 import { invalidateLists, loadJson } from "@/lib/api-cache";
 import { uiDirtAsOf } from "@/lib/vacation";
 
@@ -20,6 +21,7 @@ type Task = {
   frequencyDays: number;
   lastDoneAt: string | null;
   allowedDays: string | null;
+  activeMonths?: string | null;
   important?: boolean;
   dueOnly?: boolean;
   hideFromCleaner?: boolean;
@@ -92,8 +94,10 @@ function CatalogTaskRow({
   const [showWho, setShowWho] = useState(false);
   const done = doneOn(task.lastDoneAt, today);
   const asOf = uiDirtAsOf(task, dirtAsOf);
-  const ratio = dirtinessRatio(task.lastDoneAt, task.frequencyDays, asOf);
-  const catchUp = isCatchUpTask(task, asOf);
+  const outOfSeason = !isInSeason(task.activeMonths, today);
+  const seasonalLast = seasonalLastDone(task, today);
+  const ratio = dirtinessRatio(seasonalLast, task.frequencyDays, asOf);
+  const catchUp = isSeasonalCatchUp(task, asOf, today);
 
   function markMine() {
     if (meId) onComplete(meId);
@@ -146,6 +150,15 @@ function CatalogTaskRow({
           )}
           {task.allowedDays && (
             <span className="text-xs" style={{ color: "var(--text3)" }}>{formatAllowedDays(task.allowedDays)}</span>
+          )}
+          {isSeasonal(task.activeMonths) && (
+            <span
+              className="text-xs"
+              style={{ color: "var(--text3)" }}
+              title={outOfSeason ? `Out of season — back ${nextSeasonStartDay(task.activeMonths, today) ?? ""}` : "Seasonal chore"}
+            >
+              {outOfSeason ? "out of season · " : ""}{formatActiveMonths(task.activeMonths)}
+            </span>
           )}
           {task.assignableUsers.length > 0 && (
             <span className="text-xs" style={{ color: "var(--text3)" }}>
@@ -382,8 +395,8 @@ export default function RoomsPage() {
           const roomMatch = room.name.toLowerCase().includes(q);
           if (!roomMatch) tasks = tasks.filter((t) => t.name.toLowerCase().includes(q));
         }
-        if (dueFilter === "overdue") tasks = tasks.filter((t) => isCatchUpTask(t, uiDirtAsOf(t, dirtAsOf)));
-        if (dueFilter === "due") tasks = tasks.filter((t) => isDueToday(t, uiDirtAsOf(t, dirtAsOf)));
+        if (dueFilter === "overdue") tasks = tasks.filter((t) => isSeasonalCatchUp(t, uiDirtAsOf(t, dirtAsOf)));
+        if (dueFilter === "due") tasks = tasks.filter((t) => isSeasonalDueToday(t, uiDirtAsOf(t, dirtAsOf)));
         return { ...room, tasks };
       })
       .filter((room) => {

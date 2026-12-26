@@ -12,6 +12,7 @@ export async function GET() {
         difficulty: true,
         frequencyDays: true,
         lastDoneAt: true,
+        activeMonths: true,
         addonName: true,
         addonFrequencyDays: true,
         addonPoints: true,

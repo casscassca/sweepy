@@ -1,10 +1,12 @@
-import { displayTaskDifficulty, isCatchUpTask } from "./addon";
+import { displayTaskDifficulty } from "./addon";
+import { isSeasonalCatchUp } from "./seasons";
 import { weekCapacity, type PersonCaps } from "./capacity";
 
 export type LoadTask = {
   difficulty: number;
   frequencyDays: number;
   lastDoneAt?: Date | string | null;
+  activeMonths?: string | null;
   oneOff?: boolean;
   addonName?: string | null;
   addonFrequencyDays?: number | null;
@@ -47,7 +49,7 @@ export function householdLoad(tasks: LoadTask[], people: LoadPerson[], asOf: Dat
   const needTasksDay = catalog.reduce((s, t) => s + taskCountLoadPerDay(t), 0);
   const weekCap = weekCapacity(people);
   // Catalog-wide past due (never done included). Due today and Today's list are not this count.
-  const overdue = catalog.filter((t) => isCatchUpTask(t, asOf));
+  const overdue = catalog.filter((t) => isSeasonalCatchUp(t, asOf));
   const needPts = needPtsDay * 7;
   const needTasks = needTasksDay * 7;
   // Point cap is a ceiling. A 6-pt / 3-task day usually fills seats × catalog average, not 6.

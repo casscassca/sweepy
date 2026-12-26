@@ -10,6 +10,7 @@ import { CSS } from "@dnd-kit/utilities";
 import { GripVertical, CheckCircle2, Circle, Pencil, Pin, Plus, Star, UserCheck, X, RefreshCw } from "lucide-react";
 import { assignmentDifficulty, assignmentLabel } from "@/lib/addon";
 import { dirtDetail, dirtinessRatio } from "@/lib/dirtiness";
+import { seasonalLastDone } from "@/lib/seasons";
 import DirtGauge from "@/components/DirtGauge";
 import { uiDirtAsOf } from "@/lib/vacation";
 import TaskEditModal from "@/components/TaskEditModal";
@@ -112,7 +113,7 @@ function TaskCard({ assignment, users, meId, onComplete, onUncomplete, onRemove,
           {!done && !assignment.task.oneOff && (
             <DirtGauge
               size={22}
-              ratio={dirtinessRatio(assignment.task.lastDoneAt, assignment.task.frequencyDays, uiDirtAsOf(assignment.task, dirtAsOf))}
+              ratio={dirtinessRatio(seasonalLastDone(assignment.task, assignment.date), assignment.task.frequencyDays, uiDirtAsOf(assignment.task, dirtAsOf))}
               title={dirtDetail(assignment.task.lastDoneAt, assignment.task.frequencyDays, uiDirtAsOf(assignment.task, dirtAsOf))}
             />
           )}
