@@ -10,6 +10,11 @@ export async function POST(req: Request) {
   const date = searchParams.get("date") ?? format(new Date(), "yyyy-MM-dd");
   const isManual = searchParams.get("manual") !== "false";
 
+  // keepHeld=true repicks the whole planning window like the midnight run,
+  // without forgetting chores someone moved onto a day by hand.
+  if (searchParams.get("keepHeld") === "true") {
+    return NextResponse.json(await reshuffleFrom(date, 21, { keepHeld: true }));
+  }
   if (isManual) return NextResponse.json(await reshuffleFrom(date));
 
   await prepareAssignments(date);

@@ -11,10 +11,14 @@ import { dropCleanUnheldAssignments, moveOutOfSeasonAssignments } from "@/lib/sc
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const body = await req.json();
-  const { name, roomId, difficulty, frequencyDays, allowedDays, activeMonths, winterRule, assignableUserIds, lastDoneAt, important, dueOnly, hideFromCleaner, notes, addonName, addonFrequencyDays, addonPoints, addonLastDoneAt, addon2Name, addon2FrequencyDays, addon2Points, addon2LastDoneAt } = body;
+  const { name, roomId, difficulty, frequencyDays, allowedDays, activeMonths, winterRule, assignableUserIds, lastDoneAt, important, skipLimit, dueOnly, hideFromCleaner, notes, addonName, addonFrequencyDays, addonPoints, addonLastDoneAt, addon2Name, addon2FrequencyDays, addon2Points, addon2LastDoneAt } = body;
   const addon = addonName !== undefined
     ? addonFields({ addonName, addonFrequencyDays, addonPoints, addonLastDoneAt, addon2Name, addon2FrequencyDays, addon2Points, addon2LastDoneAt })
     : null;
+
+  if (skipLimit !== undefined && typeof skipLimit !== "boolean") {
+    return NextResponse.json({ error: "skipLimit must be a boolean" }, { status: 400 });
+  }
 
   // Replace assignable users if provided
   if (assignableUserIds !== undefined) {
@@ -38,6 +42,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       ...(winterRule !== undefined && { winterRule: normalizeWinterRule(winterRule) }),
       ...(lastDoneAt !== undefined && { lastDoneAt: lastDoneAt ? new Date(lastDoneAt) : null }),
       ...(important !== undefined && { important: Boolean(important) }),
+      ...(skipLimit !== undefined && { skipLimit }),
       ...(dueOnly !== undefined && { dueOnly: Boolean(dueOnly) }),
       ...(hideFromCleaner !== undefined && { hideFromCleaner: Boolean(hideFromCleaner) }),
       ...(notes !== undefined && { notes: typeof notes === "string" ? notes.trim().slice(0, 2000) : "" }),

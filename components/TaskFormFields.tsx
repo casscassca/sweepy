@@ -25,6 +25,7 @@ export type TaskFormTask = {
   activeMonths?: string | null;
   winterRule?: string | null;
   important?: boolean;
+  skipLimit?: boolean;
   dueOnly?: boolean;
   hideFromCleaner?: boolean;
   notes?: string;
@@ -60,6 +61,7 @@ export function parseTaskForm(form: HTMLFormElement) {
   const dirtRatio = Number((form.elements.namedItem("dirtRatio") as HTMLInputElement).value);
   const lastDone = lastDoneAtFromRatio(dirtRatio, frequencyDays);
   const important = (form.elements.namedItem("important") as HTMLInputElement)?.checked ?? false;
+  const skipLimit = (form.elements.namedItem("skipLimit") as HTMLInputElement | null)?.checked ?? false;
   const dueOnly = (form.elements.namedItem("dueOnly") as HTMLInputElement)?.checked ?? false;
   const hideFromCleaner = (form.elements.namedItem("hideFromCleaner") as HTMLInputElement)?.checked ?? false;
   const notes = ((form.elements.namedItem("notes") as HTMLTextAreaElement)?.value ?? "").trim();
@@ -101,6 +103,7 @@ export function parseTaskForm(form: HTMLFormElement) {
     lastDoneAt: lastDone ? lastDone.toISOString() : null,
     notifyAt,
     important,
+    skipLimit,
     dueOnly,
     hideFromCleaner,
     notes,
@@ -187,6 +190,15 @@ export default function TaskFormFields({
           Important
           <span className="block text-xs font-normal mt-0.5" style={{ color: "var(--text3)" }}>
             Once due, stays at the top of the list until it’s done
+          </span>
+        </span>
+      </label>
+      <label className="flex items-start gap-2.5 text-sm cursor-pointer">
+        <input type="checkbox" name="skipLimit" defaultChecked={task?.skipLimit ?? false} className="mt-0.5" />
+        <span>
+          Doesn&apos;t count toward daily limit
+          <span className="block text-xs font-normal mt-0.5" style={{ color: "var(--text3)" }}>
+            Always goes out when due and doesn&apos;t use up anyone&apos;s daily chore limit or points
           </span>
         </span>
       </label>

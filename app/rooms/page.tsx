@@ -29,6 +29,7 @@ type Task = {
   activeMonths?: string | null;
   winterRule?: string | null;
   important?: boolean;
+  skipLimit?: boolean;
   dueOnly?: boolean;
   hideFromCleaner?: boolean;
   notes?: string;

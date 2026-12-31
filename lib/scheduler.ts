@@ -15,7 +15,7 @@ import {
   weekendPair,
   type PersonCaps,
 } from "./capacity";
-import { canSpillForCapacity, keepsDueDay, rankForSpill } from "./capacity-policy";
+import { canSpillForCapacity, countsTowardCapacity, keepsDueDay, rankForSpill } from "./capacity-policy";
 import { dirtAsOfForTask, nextPresentDay, personAway, returnDay } from "./vacation";
 import { applyDirtPause, expireHouseVacation, loadVacationContext } from "./vacation-db";
 import { isAllowedOnDate } from "./allowed-days";
@@ -139,6 +139,7 @@ const TASK_LOAD_SELECT = {
   frequencyDays: true,
   oneOff: true,
   important: true,
+  skipLimit: true,
   dueOnly: true,
   allowedDays: true,
   activeMonths: true,
@@ -159,7 +160,7 @@ async function catalogUseOn(date: string, userId: string) {
     include: { task: { select: TASK_LOAD_SELECT } },
   });
   const asOf = new Date(`${date}T12:00:00`);
-  return capacityLoad(rows, (a) => displayTaskDifficulty(a.task, asOf));
+  return capacityLoad(rows.filter((a) => countsTowardCapacity(a.task)), (a) => displayTaskDifficulty(a.task, asOf));
 }
 
 async function weekendRemaining(date: string, userId: string, person: PersonCaps) {
@@ -205,7 +206,7 @@ async function handOffToSomeoneWithRoom(opts: {
 }
 
 /**
- * Every row on the day counts, including pins, one-offs, and completed work.
+ * Every row on the day counts, including pins, one-offs, and completed work, except exempt chores.
  * Pins, one-offs, and important chores may sit over the cap. Dragged chores
  * beat ordinary autos, but slide forward when pins or important chores already
  * fill the day. Ordinary autos never stay over the cap.
@@ -577,7 +578,7 @@ async function placeDueOnlyOnDueDays(fromDate: string, horizon: number, onlyDate
     let date = due ? nextActiveDay(task, winter, due, until) : null;
     if (!date) continue;
 
-    const mustOver = task.important;
+    const mustOver = task.important || task.skipLimit;
     const difficulty = displayTaskDifficulty(task, dirtAsOfForTask(vac.house, fromDate, task));
 
     const allowedOn = (day: string) =>
@@ -648,7 +649,7 @@ async function placeDueOnlyOnDueDays(fromDate: string, horizon: number, onlyDate
     const userKey = `${date}:${bestUser}`;
     const order = (lastOrder.get(userKey) ?? -1) + 1;
     lastOrder.set(userKey, order);
-    if (person) {
+    if (person && countsTowardCapacity(task)) {
       const key = reserveKey(date, bestUser, person);
       const prev = reserved.get(key) ?? { pts: 0, tasks: 0 };
       reserved.set(key, { pts: prev.pts + difficulty, tasks: prev.tasks + 1 });
@@ -833,7 +834,7 @@ export async function runDailyAssignment(
     prisma.user.findMany({ where: { cleaner: false }, orderBy: { createdAt: "asc" } }),
     prisma.dailyAssignment.findMany({
       where: { date, parked: false },
-      include: { task: { select: { difficulty: true, lastDoneAt: true, frequencyDays: true, oneOff: true, dueOnly: true, addonName: true, addonFrequencyDays: true, addonPoints: true, addonLastDoneAt: true, addon2Name: true, addon2FrequencyDays: true, addon2Points: true, addon2LastDoneAt: true } } },
+      include: { task: { select: { difficulty: true, lastDoneAt: true, frequencyDays: true, oneOff: true, skipLimit: true, dueOnly: true, addonName: true, addonFrequencyDays: true, addonPoints: true, addonLastDoneAt: true, addon2Name: true, addon2FrequencyDays: true, addon2Points: true, addon2LastDoneAt: true } } },
     }),
     prisma.dailyAssignment.findMany({
       where: { completedAt: null, date: { not: date } },
@@ -891,7 +892,7 @@ export async function runDailyAssignment(
   const orderCounters = new Map<string, number>(users.map((u) => [u.id, 0]));
   for (const a of existing) {
     const owner = users.find((u) => u.id === a.userId);
-    if (!(owner && personWeekendOn(owner) && isWeekendDate(date))) {
+    if (countsTowardCapacity(a.task) && !(owner && personWeekendOn(owner) && isWeekendDate(date))) {
       capacityLeft.set(a.userId, (capacityLeft.get(a.userId) ?? 0) - displayTaskDifficulty(a.task, targetDate));
       slotsLeft.set(a.userId, (slotsLeft.get(a.userId) ?? 0) - 1);
     }
@@ -930,17 +931,21 @@ export async function runDailyAssignment(
     for (const { task } of items) {
       const bestUser = pickUser(task, allowOver);
       if (!bestUser) continue;
-      const difficulty = displayTaskDifficulty(task, targetDate);
-      capacityLeft.set(bestUser, (capacityLeft.get(bestUser) ?? 0) - difficulty);
-      slotsLeft.set(bestUser, (slotsLeft.get(bestUser) ?? 0) - 1);
+      if (countsTowardCapacity(task)) {
+        const difficulty = displayTaskDifficulty(task, targetDate);
+        capacityLeft.set(bestUser, (capacityLeft.get(bestUser) ?? 0) - difficulty);
+        slotsLeft.set(bestUser, (slotsLeft.get(bestUser) ?? 0) - 1);
+      }
       const order = orderCounters.get(bestUser) ?? 0;
       orderCounters.set(bestUser, order + 1);
       toCreate.push({ date, userId: bestUser, taskId: task.id, order });
     }
   };
 
-  place(eligible.filter((e) => e.important), true);
-  place(eligible.filter((e) => !e.important), false);
+  place(eligible.filter((e) => countsTowardCapacity(e.task) && e.important), true);
+  place(eligible.filter((e) => countsTowardCapacity(e.task) && !e.important), false);
+  // Exempt chores are added after the counted ones so they don't change who gets those.
+  place(eligible.filter((e) => !countsTowardCapacity(e.task)), true);
 
   if (toCreate.length > 0) {
     await prisma.dailyAssignment.createMany({ data: toCreate });

@@ -9,7 +9,10 @@ import { notificationTimeFields } from "@/lib/notification-time";
 
 export async function POST(req: Request) {
   const body = await req.json();
-  const { name, roomId, difficulty, frequencyDays, allowedDays, activeMonths, winterRule, assignableUserIds, lastDoneAt, important, dueOnly, hideFromCleaner, notes, addonName, addonFrequencyDays, addonPoints, addonLastDoneAt, addon2Name, addon2FrequencyDays, addon2Points, addon2LastDoneAt } = body;
+  const { name, roomId, difficulty, frequencyDays, allowedDays, activeMonths, winterRule, assignableUserIds, lastDoneAt, important, skipLimit, dueOnly, hideFromCleaner, notes, addonName, addonFrequencyDays, addonPoints, addonLastDoneAt, addon2Name, addon2FrequencyDays, addon2Points, addon2LastDoneAt } = body;
+  if (skipLimit !== undefined && typeof skipLimit !== "boolean") {
+    return NextResponse.json({ error: "skipLimit must be a boolean" }, { status: 400 });
+  }
   const addon = addonFields({ addonName, addonFrequencyDays, addonPoints, addonLastDoneAt, addon2Name, addon2FrequencyDays, addon2Points, addon2LastDoneAt });
 
   const task = await prisma.task.create({
@@ -23,6 +26,7 @@ export async function POST(req: Request) {
       winterRule: normalizeWinterRule(winterRule),
       lastDoneAt: lastDoneAt ? new Date(lastDoneAt) : null,
       important: Boolean(important),
+      skipLimit: skipLimit ?? false,
       dueOnly: Boolean(dueOnly),
       hideFromCleaner: Boolean(hideFromCleaner),
       notes: typeof notes === "string" ? notes.trim().slice(0, 2000) : "",

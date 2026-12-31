@@ -11,6 +11,7 @@ export async function GET() {
       where: { oneOff: false },
       select: {
         difficulty: true,
+        skipLimit: true,
         frequencyDays: true,
         lastDoneAt: true,
         activeMonths: true,

@@ -16,6 +16,10 @@ Uses the same Supabase database as production. Create a login with `node scripts
 
 A chore can have its own notification time through the **Notification time** checkbox: Morning (7 AM), Evening (5 PM), or a custom time. Without one, it uses the person's own notification time. The API field is `notifyAt` (`"HH:MM"`, or `""` for the default).
 
+## Chores that don't count toward the daily limit
+
+Tick **Doesn't count toward daily limit** on any chore to schedule it whenever it's due and in season, without using up the person's daily task limit or points capacity. Completing it still earns its normal points. The API field is `skipLimit` (boolean, default `false`).
+
 ## API token
 
 Other household bots can call `/api/*` with `Authorization: Bearer <token>` instead of a `sweepy_session` cookie. Set `SWEEPY_API_TOKEN` in the NAS `.env` Docker loads (same file as `HA_TOKEN`). Leave it unset to disable token auth. An empty or wrong Bearer token is rejected with `401`.

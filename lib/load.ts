@@ -10,6 +10,7 @@ export type LoadTask = {
   activeMonths?: string | null;
   winterRule?: string | null;
   oneOff?: boolean;
+  skipLimit?: boolean;
   addonName?: string | null;
   addonFrequencyDays?: number | null;
   addonPoints?: number | null;
@@ -31,7 +32,7 @@ function addon2On(task: LoadTask) {
 export type LoadPerson = PersonCaps;
 
 export function taskPointLoadPerDay(task: LoadTask) {
-  if (task.oneOff || task.frequencyDays <= 0) return 0;
+  if (task.oneOff || task.skipLimit || task.frequencyDays <= 0) return 0;
   const base = task.difficulty / task.frequencyDays;
   const addonDays = task.addonFrequencyDays ?? 0;
   const extra = addonOn(task) && addonDays > 0 ? Math.max(0, task.addonPoints ?? 1) / addonDays : 0;
@@ -41,7 +42,7 @@ export function taskPointLoadPerDay(task: LoadTask) {
 }
 
 export function taskCountLoadPerDay(task: LoadTask) {
-  if (task.oneOff || task.frequencyDays <= 0) return 0;
+  if (task.oneOff || task.skipLimit || task.frequencyDays <= 0) return 0;
   return 1 / task.frequencyDays;
 }
 
@@ -51,7 +52,7 @@ export function householdLoad(tasks: LoadTask[], people: LoadPerson[], asOf: Dat
   const needTasksDay = catalog.reduce((s, t) => s + taskCountLoadPerDay(t), 0);
   const weekCap = weekCapacity(people);
   // Catalog-wide past due (never done included). Due today and Today's list are not this count.
-  const overdue = catalog.filter((t) => isSeasonalCatchUp(t, asOf, undefined, winter));
+  const overdue = catalog.filter((t) => !t.skipLimit && isSeasonalCatchUp(t, asOf, undefined, winter));
   const needPts = needPtsDay * 7;
   const needTasks = needTasksDay * 7;
   // Point cap is a ceiling. A 6-pt / 3-task day usually fills seats × catalog average, not 6.

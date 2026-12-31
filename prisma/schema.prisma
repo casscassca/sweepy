@@ -34,6 +34,8 @@ model Task {
   lastDoneAt    DateTime?
   oneOff        Boolean  @default(false)
   important     Boolean  @default(false)
+  // Always scheduled when due, without using the person's daily task or points limit.
+  skipLimit     Boolean  @default(false)
   dueOnly       Boolean  @default(false)
   notes         String   @default("")
   addonName           String    @default("")
