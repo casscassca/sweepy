@@ -12,9 +12,9 @@ npm run dev
 
 Uses the same Supabase database as production. Create a login with `node scripts/set-password.js` only if you need a new person.
 
-## Notification times and two-step chores
+## Notification times
 
-A chore can have its own notification time. A two-step chore (cover / uncover) offers step 1 on each day its season settings allow, and step 2 only after step 1 is done. Points are charged once, on step 1. The rules live in `lib/two-step.ts`. The API fields are `notifyAt`, `twoStep`, `step1Name`, `step2Name`, `step1At`, `step2At`, `onStateName` and `offStateName`.
+A chore can have its own notification time through the **Notification time** checkbox: Morning (7 AM), Evening (5 PM), or a custom time. Without one, it uses the person's own notification time. The API field is `notifyAt` (`"HH:MM"`, or `""` for the default).
 
 ## API token
 

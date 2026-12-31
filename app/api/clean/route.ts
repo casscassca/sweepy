@@ -18,11 +18,11 @@ export async function GET() {
       where: { hideFromCleaner: false },
       orderBy: { order: "asc" },
       include: {
-        tasks: { where: { oneOff: false, twoStep: false, hideFromCleaner: false }, orderBy: { name: "asc" } },
+        tasks: { where: { oneOff: false, hideFromCleaner: false }, orderBy: { name: "asc" } },
       },
     }),
     prisma.task.findMany({
-      where: { oneOff: false, twoStep: false, hideFromCleaner: false, roomId: null },
+      where: { oneOff: false, hideFromCleaner: false, roomId: null },
       orderBy: { name: "asc" },
     }),
   ]);

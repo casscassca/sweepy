@@ -1,7 +1,6 @@
 import { timingSafeEqual } from "crypto";
 import { hasAddon, hasAddon2, isAddon2Due, isAddonDue, type AddonFields } from "./addon";
 import { isChoreActive } from "./seasons";
-import { stepName } from "./two-step";
 import type { WinterState } from "./winter";
 
 export type CleanerLayer = "base" | "addon" | "addon2";
@@ -115,9 +114,6 @@ export function cleanerCompletionName(
   task: { name?: string | null; addonName?: string | null; addon2Name?: string | null },
   layer: string,
 ) {
-  if (layer.startsWith("step")) {
-    return stepName({ ...task, name: task.name ?? "" }, layer === "step2" ? 2 : 1);
-  }
   if (layer === "addon") return (task.addonName ?? "").trim() || task.name || "";
   if (layer === "addon2") return (task.addon2Name ?? "").trim() || task.name || "";
   return task.name ?? "";

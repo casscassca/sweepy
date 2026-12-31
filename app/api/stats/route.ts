@@ -2,12 +2,11 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { startOfWeek, startOfMonth, startOfYear } from "date-fns";
 import { calendarDayStr } from "@/lib/dates";
-import { FREE_STEP_LAYERS } from "@/lib/two-step";
 import { cleanerLayerPoints, cleanerVisitSummary } from "@/lib/cleaner-points";
 
 async function pointsSince(userId: string, since: Date) {
   const logs = await prisma.completionLog.findMany({
-    where: { completedById: userId, completedAt: { gte: since }, layer: { notIn: FREE_STEP_LAYERS } },
+    where: { completedById: userId, completedAt: { gte: since } },
     select: { task: { select: { difficulty: true } } },
   });
   return logs.reduce((sum, log) => sum + log.task.difficulty, 0);

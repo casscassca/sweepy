@@ -5,8 +5,7 @@ import { normalizeActiveMonths } from "@/lib/seasons";
 import { normalizeWinterRule } from "@/lib/winter";
 import { scheduleHaMqttSync } from "@/lib/ha-mqtt";
 import { prisma } from "@/lib/prisma";
-import { stepTaskFields } from "@/lib/two-step";
-import { syncTwoStep } from "@/lib/two-step-db";
+import { notificationTimeFields } from "@/lib/notification-time";
 import { dropCleanUnheldAssignments, moveOutOfSeasonAssignments } from "@/lib/scheduler";
 
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -43,12 +42,11 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       ...(hideFromCleaner !== undefined && { hideFromCleaner: Boolean(hideFromCleaner) }),
       ...(notes !== undefined && { notes: typeof notes === "string" ? notes.trim().slice(0, 2000) : "" }),
       ...(addon && addon),
-      ...stepTaskFields(body),
+      ...notificationTimeFields(body),
     },
     include: { assignableUsers: { include: { user: true } } },
   });
 
-  await syncTwoStep();
   await dropCleanUnheldAssignments();
   if (activeMonths !== undefined || winterRule !== undefined) await moveOutOfSeasonAssignments();
   scheduleHaMqttSync();

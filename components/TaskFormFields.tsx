@@ -29,15 +29,6 @@ export type TaskFormTask = {
   hideFromCleaner?: boolean;
   notes?: string;
   notifyAt?: string;
-  twoStep?: boolean;
-  offStateName?: string;
-  onStateName?: string;
-  step1Name?: string;
-  step2Name?: string;
-  step1At?: string;
-  step2At?: string;
-  stateOn?: boolean;
-  stateChangedAt?: string | null;
   roomId?: string | null;
   addonName?: string;
   addonFrequencyDays?: number;
@@ -74,23 +65,10 @@ export function parseTaskForm(form: HTMLFormElement) {
   const notes = ((form.elements.namedItem("notes") as HTMLTextAreaElement)?.value ?? "").trim();
   const roomField = form.elements.namedItem("roomId") as HTMLSelectElement | null;
   const roomId = roomField ? (roomField.value || null) : undefined;
-  const field = (key: string) => (form.elements.namedItem(key) as HTMLInputElement | null)?.value ?? "";
   const notifyOn = (form.elements.namedItem("notifyOn") as HTMLInputElement | null)?.checked ?? false;
-  const twoStep = notifyOn && ((form.elements.namedItem("twoStep") as HTMLInputElement | null)?.checked ?? false);
-  const stepFields = {
-    notifyAt: notifyOn && !twoStep ? field("notifyAt") : "",
-    twoStep,
-    // Left out when two-step is off, so saving doesn't wipe earlier names and times.
-    ...(twoStep ? {
-      step1Name: field("step1Name"),
-      step2Name: field("step2Name"),
-      step1At: field("step1At"),
-      step2At: field("step2At"),
-      onStateName: field("onStateName"),
-      offStateName: field("offStateName"),
-    } : {}),
-  };
-  const addonOn = !twoStep && ((form.elements.namedItem("addonOn") as HTMLInputElement)?.checked ?? false);
+  const notifyField = form.elements.namedItem("notifyAt") as HTMLInputElement | null;
+  const notifyAt = notifyOn ? (notifyField?.value ?? "") : "";
+  const addonOn = (form.elements.namedItem("addonOn") as HTMLInputElement)?.checked ?? false;
   const addonName = addonOn ? ((form.elements.namedItem("addonName") as HTMLInputElement)?.value ?? "").trim() : "";
   const addonFreqCount = Number((form.elements.namedItem("addonFreqCount") as HTMLInputElement)?.value);
   const addonFreqUnit = ((form.elements.namedItem("addonFreqUnit") as HTMLSelectElement)?.value || "week") as FreqUnit;
@@ -120,9 +98,8 @@ export function parseTaskForm(form: HTMLFormElement) {
     activeMonths,
     winterRule,
     assignableUserIds: selected,
-    // A two-step chore's history comes from its steps, not the dirtiness slider.
-    ...(twoStep ? {} : { lastDoneAt: lastDone ? lastDone.toISOString() : null }),
-    ...stepFields,
+    lastDoneAt: lastDone ? lastDone.toISOString() : null,
+    notifyAt,
     important,
     dueOnly,
     hideFromCleaner,
@@ -164,7 +141,6 @@ export default function TaskFormFields({
   const hasNotes = Boolean(task?.notes?.trim());
   const [taskName, setTaskName] = useState(task?.name ?? "");
   const [difficulty, setDifficulty] = useState(task?.difficulty ?? 1);
-  const [twoStep, setTwoStep] = useState(Boolean(task?.twoStep));
   const [addonOn, setAddonOn] = useState(Boolean(task?.addonName?.trim()));
   const taskDirtAsOf = uiDirtAsOf(task ?? {}, dirtAsOf);
   const initialAddonFreq = splitFrequency(task?.addonFrequencyDays && task.addonFrequencyDays > 0 ? task.addonFrequencyDays : 21);
@@ -214,7 +190,7 @@ export default function TaskFormFields({
           </span>
         </span>
       </label>
-      <label className={`${twoStep ? "hidden" : "flex"} items-start gap-2.5 text-sm cursor-pointer`}>
+      <label className="flex items-start gap-2.5 text-sm cursor-pointer">
         <input type="checkbox" name="dueOnly" defaultChecked={task?.dueOnly ?? false} className="mt-0.5" />
         <span>
           Only when due
@@ -241,7 +217,7 @@ export default function TaskFormFields({
             <option value={3}>Big job (3 pts)</option>
           </select>
         </div>
-        <div className={twoStep ? "hidden" : "flex-1"}>
+        <div className="flex-1">
           <label className="block text-xs mb-1.5" style={{ color: "var(--text3)" }}>Every</label>
           <div className="flex gap-2">
             <div className="w-16 shrink-0">
@@ -268,10 +244,8 @@ export default function TaskFormFields({
           </div>
         </div>
       </div>
-      <div className={twoStep ? "hidden" : ""}>
-        <DirtSlider key={frequencyDays} lastDoneAt={task?.lastDoneAt} frequencyDays={frequencyDays} asOf={taskDirtAsOf} />
-      </div>
-      <label className={`${twoStep ? "hidden" : "flex"} items-start gap-2.5 text-sm cursor-pointer`}>
+      <DirtSlider key={frequencyDays} lastDoneAt={task?.lastDoneAt} frequencyDays={frequencyDays} asOf={taskDirtAsOf} />
+      <label className="flex items-start gap-2.5 text-sm cursor-pointer">
         <input type="checkbox" name="addonOn" checked={addonOn} onChange={(e) => {
           setAddonOn(e.target.checked);
           if (!e.target.checked) setAddon2On(false);
@@ -283,7 +257,7 @@ export default function TaskFormFields({
           </span>
         </span>
       </label>
-      {addonOn && !twoStep && (
+      {addonOn && (
         <div
           className="rounded-xl p-3 space-y-3"
           style={{ background: "var(--surface2)", border: "1px solid var(--border)" }}
@@ -562,7 +536,7 @@ export default function TaskFormFields({
           })}
         </div>
       </div>
-      <NotificationTimeFields task={task} taskName={taskName} twoStep={twoStep} onTwoStepChange={setTwoStep} />
+      <NotificationTimeFields task={task} />
       {users.length > 0 && (
         <div>
           <label className="block text-xs mb-2" style={{ color: "var(--text3)" }}>

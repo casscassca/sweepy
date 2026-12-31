@@ -15,7 +15,7 @@ export async function GET(req: Request) {
   await clearOpenCleanerAssignments();
 
   const assignments = await prisma.dailyAssignment.findMany({
-    where: { date, parked: false, skippedAt: null },
+    where: { date, parked: false },
     include: {
       task: { include: { room: true } },
       user: true,
@@ -25,7 +25,7 @@ export async function GET(req: Request) {
 
   // Chores resting outside their months stay off the day's list.
   const winter = await getWinterState();
-  return NextResponse.json(assignments.filter((a) => a.completedAt || a.task.oneOff || a.step === 2 || isChoreActive(a.task, a.date, winter)));
+  return NextResponse.json(assignments.filter((a) => a.completedAt || a.task.oneOff || isChoreActive(a.task, a.date, winter)));
 }
 
 // Reorder or reassign

@@ -5,8 +5,7 @@ import { normalizeActiveMonths } from "@/lib/seasons";
 import { normalizeWinterRule } from "@/lib/winter";
 import { scheduleHaMqttSync } from "@/lib/ha-mqtt";
 import { prisma } from "@/lib/prisma";
-import { stepTaskFields } from "@/lib/two-step";
-import { syncTwoStep } from "@/lib/two-step-db";
+import { notificationTimeFields } from "@/lib/notification-time";
 
 export async function POST(req: Request) {
   const body = await req.json();
@@ -28,7 +27,7 @@ export async function POST(req: Request) {
       hideFromCleaner: Boolean(hideFromCleaner),
       notes: typeof notes === "string" ? notes.trim().slice(0, 2000) : "",
       ...addon,
-      ...stepTaskFields(body),
+      ...notificationTimeFields(body),
       assignableUsers: assignableUserIds?.length
         ? { create: assignableUserIds.map((userId: string) => ({ userId })) }
         : undefined,
@@ -36,7 +35,6 @@ export async function POST(req: Request) {
     include: { assignableUsers: { include: { user: true } } },
   });
 
-  if (task.twoStep) await syncTwoStep();
   scheduleHaMqttSync();
   return NextResponse.json(task, { status: 201 });
 }

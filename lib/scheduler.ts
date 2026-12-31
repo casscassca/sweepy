@@ -37,8 +37,7 @@ function nextActiveDay(
 }
 import { scheduleHaMqttSync } from "./ha-mqtt";
 import { pickAddAssignee } from "./add-to-day";
-import { inDayList, notifyTimeFor, stateLine, stepName } from "./two-step";
-import { syncTwoStep } from "./two-step-db";
+import { inDayList, notifyTimeFor } from "./notification-time";
 import { addDays, format, parseISO } from "date-fns";
 
 function todayStr() {
@@ -52,7 +51,7 @@ async function relocateOpen(
   extra: { parked?: boolean; held?: boolean } = {},
 ) {
   const clash = await prisma.dailyAssignment.findUnique({
-    where: { date_taskId_step: { date, taskId, step: 0 } },
+    where: { date_taskId: { date, taskId } },
   });
   if (clash && clash.id !== id) {
     const moving = await prisma.dailyAssignment.findUnique({
@@ -77,7 +76,7 @@ async function relocateOpen(
 /** Keep the earliest open assignment per task; drop later copies. */
 export async function dedupeOpenAssignments() {
   const open = await prisma.dailyAssignment.findMany({
-    where: { completedAt: null, step: 0 },
+    where: { completedAt: null },
     orderBy: [{ date: "asc" }, { order: "asc" }],
     select: { id: true, taskId: true },
   });
@@ -96,7 +95,7 @@ export async function dedupeOpenAssignments() {
 /** Auto-scheduled rows that are still too clean come off the list. Held ones stay. */
 export async function dropCleanUnheldAssignments() {
   const open = await prisma.dailyAssignment.findMany({
-    where: { completedAt: null, held: false, parked: false, step: 0 },
+    where: { completedAt: null, held: false, parked: false },
     include: { task: { select: { activeMonths: true, winterRule: true, lastDoneAt: true, frequencyDays: true, oneOff: true, important: true, dueOnly: true, addonName: true, addonFrequencyDays: true, addonPoints: true, addonLastDoneAt: true, addon2Name: true, addon2FrequencyDays: true, addon2Points: true, addon2LastDoneAt: true } } },
   });
   const { house } = await loadVacationContext(todayStr());
@@ -121,7 +120,7 @@ export async function dropCleanUnheldAssignments() {
 export async function rollForwardPastAssignments(today = todayStr()) {
   const { awayIds } = await loadVacationContext(today);
   const past = await prisma.dailyAssignment.findMany({
-    where: { completedAt: null, parked: false, step: 0, date: { lt: today } },
+    where: { completedAt: null, parked: false, date: { lt: today } },
     include: { task: { select: { allowedDays: true, activeMonths: true, winterRule: true } } },
   });
   const winter = await getWinterState();
@@ -156,7 +155,7 @@ const TASK_LOAD_SELECT = {
 
 async function catalogUseOn(date: string, userId: string) {
   const rows = await prisma.dailyAssignment.findMany({
-    where: { date, userId, parked: false, skippedAt: null, step: { not: 2 } },
+    where: { date, userId, parked: false },
     include: { task: { select: TASK_LOAD_SELECT } },
   });
   const asOf = new Date(`${date}T12:00:00`);
@@ -235,7 +234,7 @@ export async function enforceCapacity(fromDate = todayStr(), horizon = 21) {
   for (let i = 0; i < horizon; i++) {
     const date = format(addDays(start, i), "yyyy-MM-dd");
     const open = await prisma.dailyAssignment.findMany({
-      where: { date, completedAt: null, parked: false, skippedAt: null },
+      where: { date, completedAt: null, parked: false },
       include: {
         task: {
           select: {
@@ -277,7 +276,7 @@ export async function enforceCapacity(fromDate = todayStr(), horizon = 21) {
       }
       const ranked = rankForSpill(
         items
-          .filter((a) => !a.task.oneOff && a.step === 0)
+          .filter((a) => !a.task.oneOff)
           .map((a) => {
             const taskAsOf = dirtAsOfForTask(vac.house, date, a.task);
             return {
@@ -346,7 +345,6 @@ export async function reshuffleFrom(
       completedAt: null,
       pinned: false,
       parked: false,
-      step: 0,
       ...(opts?.keepHeld ? { held: false } : {}),
       task: { oneOff: false },
     },
@@ -374,7 +372,6 @@ export async function moveOutOfSeasonAssignments(today = todayStr(), horizon = 2
   const open = await prisma.dailyAssignment.findMany({
     where: {
       completedAt: null,
-      step: 0,
       task: { oneOff: false, OR: [{ activeMonths: { not: null } }, { winterRule: { not: "any" } }] },
     },
     include: { task: { select: { allowedDays: true, activeMonths: true, winterRule: true } } },
@@ -408,8 +405,6 @@ export async function prepareAssignments(notBefore = todayStr()) {
   await previous;
   try {
     await expireHouseVacation(notBefore);
-    // First, so cover rows are already counted when everything else is fitted in.
-    await syncTwoStep();
     await applyDirtPause(notBefore);
     await applyVacation(notBefore);
     const duplicates = await dedupeOpenAssignments();
@@ -430,7 +425,7 @@ async function applyVacation(day: string) {
   const { house, users, awayIds } = await loadVacationContext(day);
   const winter = await getWinterState();
   const open = await prisma.dailyAssignment.findMany({
-    where: { completedAt: null, step: 0 },
+    where: { completedAt: null },
     include: { task: { select: { oneOff: true, allowedDays: true, activeMonths: true, winterRule: true } } },
   });
   const dismiss: string[] = [];
@@ -484,7 +479,7 @@ async function applyVacation(day: string) {
 async function snapDueOnlyToDueDay(fromDate = todayStr(), horizon = 21) {
   const until = format(addDays(parseISO(`${fromDate}T12:00:00`), horizon - 1), "yyyy-MM-dd");
   const open = await prisma.dailyAssignment.findMany({
-    where: { completedAt: null, step: 0, pinned: false, held: false, parked: false, task: { dueOnly: true, oneOff: false } },
+    where: { completedAt: null, pinned: false, held: false, parked: false, task: { dueOnly: true, oneOff: false } },
     include: { task: { select: { lastDoneAt: true, frequencyDays: true, allowedDays: true, activeMonths: true, winterRule: true } } },
   });
   const winter = await getWinterState();
@@ -493,7 +488,7 @@ async function snapDueOnlyToDueDay(fromDate = todayStr(), horizon = 21) {
     const target = due ? nextActiveDay(a.task, winter, due, until) : null;
     if (!target || target === a.date) continue;
     const clash = await prisma.dailyAssignment.findUnique({
-      where: { date_taskId_step: { date: target, taskId: a.taskId, step: 0 } },
+      where: { date_taskId: { date: target, taskId: a.taskId } },
     });
     if (clash) await prisma.dailyAssignment.delete({ where: { id: a.id } });
     else await prisma.dailyAssignment.update({ where: { id: a.id }, data: { date: target } });
@@ -502,7 +497,7 @@ async function snapDueOnlyToDueDay(fromDate = todayStr(), horizon = 21) {
 
 async function snapToAllowedDays(fromDate = todayStr()) {
   const open = await prisma.dailyAssignment.findMany({
-    where: { completedAt: null, step: 0, parked: false, held: false, task: { oneOff: false } },
+    where: { completedAt: null, parked: false, held: false, task: { oneOff: false } },
     include: { task: { select: { allowedDays: true, activeMonths: true, winterRule: true } } },
   });
   const winter = await getWinterState();
@@ -674,8 +669,6 @@ export async function holdAssignmentOnDate(id: string, date: string, opts?: { re
     include: { task: { select: { allowedDays: true, activeMonths: true, winterRule: true } } },
   });
   if (!current) return null;
-  // Cover and uncover rows are placed by the chore's state, not moved by hand.
-  if (current.step > 0) return current;
   const winter = await getWinterState();
   let landing = opts?.respectAllowed === false
     ? date
@@ -686,7 +679,7 @@ export async function holdAssignmentOnDate(id: string, date: string, opts?: { re
   }
   if (current.date !== landing) {
     const clash = await prisma.dailyAssignment.findUnique({
-      where: { date_taskId_step: { date: landing, taskId: current.taskId, step: 0 } },
+      where: { date_taskId: { date: landing, taskId: current.taskId } },
     });
     if (clash) {
       await prisma.dailyAssignment.delete({ where: { id } });
@@ -728,19 +721,6 @@ export async function addTaskToDate(
   });
   if (!task) return { ok: false as const, status: 404, reason: "task not found" };
   if (task.oneOff) return { ok: false as const, status: 400, reason: "one-off" };
-  if (task.twoStep) {
-    // Adding it brings back a skipped night; otherwise the state decides what shows.
-    await prisma.dailyAssignment.updateMany({
-      where: { taskId, date, step: 1, skippedAt: { not: null } },
-      data: { skippedAt: null, held: true },
-    });
-    await syncTwoStep();
-    const assignment = await prisma.dailyAssignment.findFirst({
-      where: { taskId, completedAt: null, skippedAt: null, date },
-    });
-    if (!assignment) return { ok: false as const, status: 409, reason: "This chore has no step to do that day" };
-    return { ok: true as const, already: true, assignment };
-  }
   const winter = await getWinterState();
   const landing = nextActiveDay(task, winter, date);
   if (!landing) return { ok: false as const, status: 409, reason: "This chore is paused while winter mode is on or off" };
@@ -769,7 +749,7 @@ export async function addTaskToDate(
   }
 
   const existingToday = await prisma.dailyAssignment.findUnique({
-    where: { date_taskId_step: { date: landing, taskId, step: 0 } },
+    where: { date_taskId: { date: landing, taskId } },
   });
   if (existingToday) {
     const userId = pickAddAssignee({
@@ -847,12 +827,12 @@ export async function runDailyAssignment(
 
   const [tasks, users, existing, openElsewhere] = await Promise.all([
     prisma.task.findMany({
-      where: { oneOff: false, twoStep: false },
+      where: { oneOff: false },
       include: { assignableUsers: { include: { user: true } } },
     }),
     prisma.user.findMany({ where: { cleaner: false }, orderBy: { createdAt: "asc" } }),
     prisma.dailyAssignment.findMany({
-      where: { date, parked: false, skippedAt: null, step: { not: 2 } },
+      where: { date, parked: false },
       include: { task: { select: { difficulty: true, lastDoneAt: true, frequencyDays: true, oneOff: true, dueOnly: true, addonName: true, addonFrequencyDays: true, addonPoints: true, addonLastDoneAt: true, addon2Name: true, addon2FrequencyDays: true, addon2Points: true, addon2LastDoneAt: true } } },
     }),
     prisma.dailyAssignment.findMany({
@@ -1104,7 +1084,6 @@ export async function sendNotificationsForUser(
       userId: user.id,
       completedAt: null,
       parked: false,
-      skippedAt: null,
       ...(onlyIds ? { id: { in: onlyIds } } : {
         date,
         OR: [{ remindAt: null }, { remindAt: { lte: new Date() } }],
@@ -1115,9 +1094,8 @@ export async function sendNotificationsForUser(
   });
   const winter = await getWinterState();
   const clock = format(new Date(), "HH:mm");
-  // Uncovering is offered whatever the season says, so nothing stays covered.
-  const inSeason = assignments.filter((a) => (a.task.oneOff || a.step === 2 || isChoreActive(a.task, a.date, winter))
-    && (Boolean(onlyIds) || inDayList(notifyTimeFor(a.task, a.step), replace, clock)));
+  const inSeason = assignments.filter((a) => (a.task.oneOff || isChoreActive(a.task, a.date, winter))
+    && (Boolean(onlyIds) || inDayList(notifyTimeFor(a.task), replace, clock)));
   assignments.splice(0, assignments.length, ...inSeason);
   assignments.sort((a, b) => {
     const aImp = a.task.important ? 1 : 0;
@@ -1163,16 +1141,11 @@ export async function sendNotificationsForUser(
 
   for (const assignment of assignments) {
     const difficulty = ["", "quick", "medium", "big job"][displayTaskDifficulty(assignment.task)];
-    const taskName = assignment.step ? stepName(assignment.task, assignment.step) : displayTaskName(assignment.task);
-    const message = assignment.step === 2
-      ? `${stateLine(assignment.task)} · tap Done when finished`
-      : assignment.step === 1
-        ? "Tap Done when finished, or Skip for today"
-        : `${difficulty} · tap an action below`;
+    const taskName = displayTaskName(assignment.task);
     const tag = assignment.id;
     const base = {
       title: assignment.task.room ? `${assignment.task.room.name}: ${taskName}` : taskName,
-      message,
+      message: `${difficulty} · tap an action below`,
     };
     // Short action ids — iOS / companion historically cap identifiers around 32 chars.
     // cuid() is 25. DONE_ + id = 30, DEFER_ + id = 31, DELAY_ + id = 31.
@@ -1183,16 +1156,11 @@ export async function sendNotificationsForUser(
         apns_headers: { "apns-collapse-id": tag },
         sweepyUserId: user.id,
         action_data: { sweepyUserId: user.id },
-        actions: assignment.step === 1
-          ? [
-            { action: `DONE_${assignment.id}`, title: "Done" },
-            { action: `SKIP_${assignment.id}`, title: "Skip" },
-          ]
-          : [
-            { action: `DONE_${assignment.id}`, title: "Done" },
-            ...(assignment.step === 2 ? [] : [{ action: `DEFER_${assignment.id}`, title: "Tomorrow" }]),
-            { action: `DELAY_${assignment.id}`, title: "Delay" },
-          ],
+        actions: [
+          { action: `DONE_${assignment.id}`, title: "Done" },
+          { action: `DEFER_${assignment.id}`, title: "Tomorrow" },
+          { action: `DELAY_${assignment.id}`, title: "Delay" },
+        ],
       },
     };
     try {
@@ -1257,22 +1225,20 @@ export async function sendDueReminders() {
   }
 }
 
-/** Chores with their own notification time, including cover and uncover steps. */
+/** Chores with their own notification time. */
 export async function sendTimedTaskNotifications(timeStr: string) {
-  await syncTwoStep();
   const day = todayStr();
   const rows = await prisma.dailyAssignment.findMany({
     where: {
       date: day,
       completedAt: null,
       parked: false,
-      skippedAt: null,
       remindAt: null,
-      OR: [{ step: { gt: 0 } }, { task: { notifyAt: { not: "" } } }],
+      task: { notifyAt: { not: "" } },
     },
     include: { task: true },
   });
-  const due = rows.filter((row) => notifyTimeFor(row.task, row.step) === timeStr);
+  const due = rows.filter((row) => notifyTimeFor(row.task) === timeStr);
   if (due.length === 0) return;
   const vac = await loadVacationContext(day);
   const users = await prisma.user.findMany({

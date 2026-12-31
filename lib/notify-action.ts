@@ -1,4 +1,4 @@
-export type NotifyActionKind = "done" | "tomorrow" | "later" | "skip";
+export type NotifyActionKind = "done" | "tomorrow" | "later";
 export type NotifySource = "webhook" | "ha-event";
 
 export function parseNotifyAction(action: string): { kind: NotifyActionKind; assignmentId: string } | null {
@@ -6,7 +6,6 @@ export function parseNotifyAction(action: string): { kind: NotifyActionKind; ass
     { prefix: "MARK_DONE_", kind: "done" },
     { prefix: "DONE_", kind: "done" },
     { prefix: "DEFER_", kind: "tomorrow" },
-    { prefix: "SKIP_", kind: "skip" },
     { prefix: "DELAY_", kind: "later" },
     { prefix: "WAIT_", kind: "later" },
     { prefix: "LATER_", kind: "later" },

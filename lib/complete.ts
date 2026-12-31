@@ -8,8 +8,6 @@ import {
   syncRfidDesiccantOnFilterComplete,
 } from "./petlibro";
 import { prisma } from "./prisma";
-import { STEP_LAYERS } from "./two-step";
-import { completeNextStep, completeStep, uncompleteStepLog } from "./two-step-db";
 import { addTaskToDate, dismissAssignmentNotify, holdAssignmentOnDate } from "./scheduler";
 
 export async function completeAssignment(opts: {
@@ -22,7 +20,6 @@ export async function completeAssignment(opts: {
   let id = opts.assignmentId;
   const current = await prisma.dailyAssignment.findUnique({ where: { id } });
   if (!current) return { ok: false as const, status: 404 as const, reason: "not found" };
-  if (current.step > 0) return completeStep({ assignmentId: id, completedById: opts.completedById, completedAt: opts.completedAt });
   const onlyAddon = Boolean(opts.layers?.length) && !opts.layers?.includes("base");
   if (current.completedAt && !onlyAddon) return { ok: true as const, assignment: current, alreadyDone: true as const };
 
@@ -100,7 +97,6 @@ export async function completeTask(opts: {
   layers?: CleanerLayer[] | null;
 }) {
   const task = await prisma.task.findUnique({ where: { id: opts.taskId } });
-  if (task?.twoStep) return completeNextStep(opts);
   const layers = task ? completionLayers(task, opts.completedAt, opts.layers) : ["base" as const];
   if (task && !layers.includes("base")) {
     const open = await prisma.dailyAssignment.findFirst({
@@ -157,7 +153,6 @@ export async function uncompleteTask(taskId: string) {
 export async function uncompleteFromLog(logId: string) {
   const log = await prisma.completionLog.findUnique({ where: { id: logId } });
   if (!log) return { ok: true as const };
-  if (STEP_LAYERS.includes(log.layer)) return uncompleteStepLog(log);
 
   const logs = await prisma.completionLog.findMany({
     where: { taskId: log.taskId },
@@ -212,7 +207,7 @@ export async function uncompleteFromLog(logId: string) {
 
   const date = format(log.completedAt, "yyyy-MM-dd");
   const byDate = await prisma.dailyAssignment.findUnique({
-    where: { date_taskId_step: { date, taskId: log.taskId, step: 0 } },
+    where: { date_taskId: { date, taskId: log.taskId } },
   });
   let assignment = byDate?.completedAt ? byDate : null;
   if (!assignment) {
@@ -246,14 +241,6 @@ export async function uncompleteAssignment(assignmentId: string) {
     where: { id: assignmentId },
   });
   if (!assignment?.completedAt) return { ok: true as const };
-  if (assignment.step > 0) {
-    const stepLogs = await prisma.completionLog.findMany({
-      where: { taskId: assignment.taskId, layer: { in: assignment.step === 2 ? ["step2"] : ["step1", "step1x"] } },
-    });
-    const at = assignment.completedAt.getTime();
-    const log = stepLogs.find((row) => Math.abs(row.completedAt.getTime() - at) < 5000);
-    return log ? uncompleteFromLog(log.id) : { ok: true as const };
-  }
 
   const logs = await prisma.completionLog.findMany({
     where: { taskId: assignment.taskId },
